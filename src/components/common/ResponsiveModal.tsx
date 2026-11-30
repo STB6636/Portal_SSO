@@ -17,7 +17,7 @@ export interface ResponsiveModalProps {
  * Viewport-Bounded 3-Zone Responsive Modal (Skill: viewport_bounded_3zone_modal_lifecycle)
  * - 100dvh + my-auto prevents clipping on mobile viewports
  * - Sticky Header & Footer with independently scrollable Body
- * - z-[9990] (strictly below SweetAlert2 z-[99990])
+ * - z-[9990] (strictly below ConfirmDialog z-[99990])
  */
 // Module-level modal stack ensures nested overlays (z-[9995]) over parent modals (z-[9990])
 // close strictly topmost-first on Escape and keep `bma-modal-open` locked until all modals close.

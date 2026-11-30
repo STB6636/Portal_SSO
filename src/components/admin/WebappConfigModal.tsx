@@ -13,7 +13,8 @@ import {
 import { settingsService } from '@/services/settingsService';
 import { webappService } from '@/services/webappService';
 import { useUiStore } from '@/stores/useUiStore';
-import { confirmAction, showDriveNotConfiguredAlert } from '@/lib/swalHelpers';
+import { confirmDialog } from '@/stores/useConfirmStore';
+import { showDriveNotConfiguredAlert } from '@/lib/confirmHelpers';
 import { QUERY_KEYS } from '@/lib/queryClient';
 import type { WebappRoleRow, WebappStatus } from '@/types/database.types';
 import type { WebappWithRoles } from '@/types/domain.types';
@@ -288,12 +289,24 @@ export function WebappConfigModal({ open, webapp, onClose, onSaved }: WebappConf
 
   const handleRotateKey = async () => {
     if (!webapp?.id) return;
-    const ok = await confirmAction(
-      'สร้าง / เปลี่ยน API Key ใหม่',
-      'API Key เดิมจะใช้งานไม่ได้ทันที และระบบจะแสดงคีย์ใหม่เพียงครั้งเดียว กรุณาคัดลอกไปเก็บในระบบย่อยทันที ยืนยันหรือไม่?',
-      'สร้าง API Key ใหม่',
-      'warning'
-    );
+    const ok = await confirmDialog({
+      variant: 'danger',
+      icon: 'fa-solid fa-key',
+      title: 'สร้าง / เปลี่ยน API Key ใหม่',
+      subtitle: 'คีย์เดิมจะถูกเพิกถอนทันทีหลังยืนยัน',
+      targetCard: {
+        icon: webapp.icon || 'fa-window-maximize',
+        title: webapp.name,
+        badge: webapp.app_code,
+      },
+      warningNote: {
+        tone: 'warning',
+        text: 'API Key เดิมจะใช้งานไม่ได้ทันที และระบบจะแสดงคีย์ใหม่เพียงครั้งเดียว กรุณาคัดลอกไปเก็บในระบบย่อยทันที',
+      },
+      confirmText: 'สร้าง API Key ใหม่',
+      confirmIcon: 'fa-solid fa-arrows-rotate',
+      cancelText: 'ยกเลิก',
+    });
     if (!ok) return;
     setRotatingKey(true);
     try {

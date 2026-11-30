@@ -36,9 +36,6 @@ export default defineConfig({
           if (id.includes('node_modules/@tanstack')) {
             return 'vendor-tanstack';
           }
-          if (id.includes('node_modules/sweetalert2')) {
-            return 'vendor-swal';
-          }
           if (id.includes('node_modules/chart.js') || id.includes('node_modules/react-chartjs-2')) {
             return 'vendor-chart';
           }

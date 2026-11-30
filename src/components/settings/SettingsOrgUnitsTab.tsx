@@ -5,7 +5,7 @@ import { useMasterData } from '@/hooks/useMasterData';
 import { masterDataService } from '@/services/masterDataService';
 import { QUERY_KEYS } from '@/lib/queryClient';
 import { useUiStore } from '@/stores/useUiStore';
-import { confirmAction } from '@/lib/swalHelpers';
+import { confirmDialog } from '@/stores/useConfirmStore';
 import { compareOrgUnits, flattenOrgUnitsInTreeOrder } from '@/lib/masterDataSort';
 import type { OrgUnitRow } from '@/types/database.types';
 
@@ -228,7 +228,23 @@ export function SettingsOrgUnitsTab() {
   };
 
   const handleDelete = async (u: OrgUnitRow) => {
-    const ok = await confirmAction('ลบหน่วยงาน', `ต้องการลบ "${u.name_th}" ใช่หรือไม่?`, 'ลบ', 'warning');
+    const ok = await confirmDialog({
+      variant: 'danger',
+      icon: 'fa-solid fa-trash-can',
+      title: 'ยืนยันลบหน่วยงาน',
+      subtitle: 'การดำเนินการนี้ไม่สามารถย้อนกลับได้',
+      targetCard: {
+        icon: 'fa-sitemap',
+        title: u.name_th,
+        badge: u.code || undefined,
+      },
+      warningNote: {
+        tone: 'warning',
+        text: 'หากมีหน่วยงานลูกหรือบุคลากรสังกัดอยู่ ระบบจะป้องกันการลบอัตโนมัติ',
+      },
+      confirmText: 'ยืนยันลบ',
+      cancelText: 'ยกเลิก',
+    });
     if (!ok) return;
     try {
       await masterDataService.deleteOrgUnit(u.id);

@@ -6,6 +6,7 @@ import { CascadingCellDropdown } from './CascadingCellDropdown';
 import { MobileImportRowDrawer } from './MobileImportRowDrawer';
 import type { RelationalHierarchyIndex } from './RelationalHierarchyIndex';
 import type { ActiveCellCoord } from '@/stores/useImportSheetStore';
+import { useConfirmStore } from '@/stores/useConfirmStore';
 import type { ImportColumnKey, StagingRow } from '@/types/import.types';
 
 interface SpreadsheetStagingGridProps {
@@ -189,6 +190,7 @@ export function SpreadsheetStagingGrid({
   // Global keyboard navigation when grid cell is focused (not editing)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (useConfirmStore.getState().current) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
         if (!editingCell) {
           e.preventDefault();

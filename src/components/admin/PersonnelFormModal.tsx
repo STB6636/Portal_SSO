@@ -21,7 +21,7 @@ import {
 } from '@/services/driveStorageService';
 import { personnelService } from '@/services/personnelService';
 import { userService } from '@/services/userService';
-import { showDriveNotConfiguredAlert } from '@/lib/swalHelpers';
+import { showDriveNotConfiguredAlert } from '@/lib/confirmHelpers';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { validateCid } from '@/lib/cidValidator';
 import {

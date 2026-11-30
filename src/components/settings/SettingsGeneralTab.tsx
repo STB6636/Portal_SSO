@@ -1,18 +1,20 @@
 import { useRef, useState } from 'react';
 import { useSettings } from '@/contexts/SettingsContext';
 import { useUiStore } from '@/stores/useUiStore';
+import { confirmDialog, type ConfirmChangeItem } from '@/stores/useConfirmStore';
 import {
   DriveNotConfiguredError,
   deleteFromGoogleDrive,
   readFileAsDataUrl,
   uploadToGoogleDrive,
 } from '@/services/driveStorageService';
-import { showDriveNotConfiguredAlert } from '@/lib/swalHelpers';
+import { showDriveNotConfiguredAlert } from '@/lib/confirmHelpers';
 import { sanitizeImageUrl } from '@/components/layout/SystemUpdateModal';
 import { DriveImage } from '@/components/common/DriveImage';
 
 export interface SettingsGeneralTabProps {
   form: Record<string, string>;
+  savedMap?: Record<string, string>;
   setVal: (key: string, value: string) => void;
   saving: boolean;
   onSave: () => Promise<boolean> | void;
@@ -21,6 +23,7 @@ export interface SettingsGeneralTabProps {
 
 export function SettingsGeneralTab({
   form,
+  savedMap,
   setVal,
   saving,
   onSave,
@@ -72,6 +75,58 @@ export function SettingsGeneralTab({
   };
 
   const handleSaveGeneral = async () => {
+    const generalFields: Array<{
+      key: string;
+      label: string;
+      monospace?: boolean;
+      format?: (v: string) => string;
+    }> = [
+      { key: 'organization_name', label: 'ชื่อองค์กรหลัก' },
+      { key: 'bureau_name', label: 'ชื่อหน่วยงาน' },
+      { key: 'system_title', label: 'ชื่อเต็มระบบ' },
+      { key: 'footer_description', label: 'คำอธิบายท้ายหน้า' },
+      { key: 'logo_url', label: 'โลโก้หน่วยงาน', monospace: true },
+      {
+        key: 'allow_self_register',
+        label: 'เปิดให้บุคลากรลงทะเบียนด้วยตนเอง',
+        format: (v) => (v === 'true' ? 'เปิดใช้งาน (true)' : 'ปิดใช้งาน (false)'),
+      },
+      { key: 'max_login_attempts', label: 'จำนวนครั้งเข้าสู่ระบบผิดสูงสุด' },
+      { key: 'login_lock_minutes', label: 'เวลาล็อกบัญชีชั่วคราว (นาที)' },
+    ];
+
+    const settingsLookup = settings as unknown as Record<string, unknown>;
+    const changes: ConfirmChangeItem[] = [];
+    for (const field of generalFields) {
+      const oldRaw = String(savedMap?.[field.key] ?? settingsLookup[field.key] ?? '').trim();
+      const newRaw = String(form[field.key] ?? '').trim();
+      if (oldRaw !== newRaw) {
+        changes.push({
+          label: field.label,
+          keyName: field.key,
+          oldValue: field.format ? field.format(oldRaw) : oldRaw,
+          newValue: field.format ? field.format(newRaw) : newRaw,
+          monospace: field.monospace,
+        });
+      }
+    }
+
+    if (changes.length === 0) {
+      showToast('ยังไม่มีรายการที่แก้ไขในแท็บตั้งค่าทั่วไป', 'info');
+      return;
+    }
+
+    const confirmed = await confirmDialog({
+      variant: 'emerald',
+      icon: 'fa-solid fa-sliders',
+      title: 'ยืนยันการบันทึกตั้งค่าทั่วไป',
+      subtitle: `เปลี่ยนแปลงทั้งหมด ${changes.length} รายการ`,
+      confirmText: 'ยืนยันบันทึก',
+      cancelText: 'ยกเลิก',
+      changes,
+    });
+    if (!confirmed) return;
+
     const ok = await onSave();
     if (ok !== false) {
       const finalLogo = (form.logo_url || '').trim();

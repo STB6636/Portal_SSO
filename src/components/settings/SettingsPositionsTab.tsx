@@ -5,7 +5,7 @@ import { useMasterData } from '@/hooks/useMasterData';
 import { masterDataService } from '@/services/masterDataService';
 import { QUERY_KEYS } from '@/lib/queryClient';
 import { useUiStore } from '@/stores/useUiStore';
-import { confirmAction } from '@/lib/swalHelpers';
+import { confirmDialog } from '@/stores/useConfirmStore';
 import { comparePositionLevels, comparePositions, comparePositionTypes } from '@/lib/masterDataSort';
 import type { PositionLevelRow, PositionRow, PositionTypeRow } from '@/types/database.types';
 
@@ -108,7 +108,19 @@ export function SettingsPositionsTab() {
   };
 
   const handleDeleteType = async (t: PositionTypeRow) => {
-    const ok = await confirmAction('ลบประเภทตำแหน่ง', `ต้องการลบ "${t.name_th}" ใช่หรือไม่?`, 'ลบ', 'warning');
+    const ok = await confirmDialog({
+      variant: 'danger',
+      icon: 'fa-solid fa-trash-can',
+      title: 'ยืนยันลบประเภทตำแหน่ง',
+      subtitle: 'ลบประเภทตำแหน่งออกจากข้อมูลหลัก',
+      targetCard: {
+        icon: 'fa-briefcase',
+        title: t.name_th,
+        badge: t.code || undefined,
+      },
+      confirmText: 'ยืนยันลบ',
+      cancelText: 'ยกเลิก',
+    });
     if (!ok) return;
     try {
       await masterDataService.deletePositionType(t.id);
@@ -179,7 +191,18 @@ export function SettingsPositionsTab() {
   };
 
   const handleDeletePosition = async (p: PositionRow) => {
-    const ok = await confirmAction('ลบตำแหน่ง', `ต้องการลบตำแหน่ง "${p.name_th}" ใช่หรือไม่?`, 'ลบ', 'warning');
+    const ok = await confirmDialog({
+      variant: 'danger',
+      icon: 'fa-solid fa-trash-can',
+      title: 'ยืนยันลบตำแหน่ง',
+      subtitle: 'ลบตำแหน่งออกจากสายงาน',
+      targetCard: {
+        icon: 'fa-user-tie',
+        title: p.name_th,
+      },
+      confirmText: 'ยืนยันลบ',
+      cancelText: 'ยกเลิก',
+    });
     if (!ok) return;
     try {
       await masterDataService.deletePosition(p.id);
@@ -220,7 +243,19 @@ export function SettingsPositionsTab() {
   };
 
   const handleDeleteLevel = async (lv: PositionLevelRow) => {
-    const ok = await confirmAction('ลบระดับตำแหน่ง', `ต้องการลบระดับ "${lv.name_th}" ใช่หรือไม่?`, 'ลบ', 'warning');
+    const ok = await confirmDialog({
+      variant: 'danger',
+      icon: 'fa-solid fa-trash-can',
+      title: 'ยืนยันลบระดับตำแหน่ง',
+      subtitle: 'ลบระดับตำแหน่งออกจากข้อมูลหลัก',
+      targetCard: {
+        icon: 'fa-layer-group',
+        title: lv.name_th,
+        badge: lv.code || undefined,
+      },
+      confirmText: 'ยืนยันลบ',
+      cancelText: 'ยกเลิก',
+    });
     if (!ok) return;
     try {
       await masterDataService.deletePositionLevel(lv.id);

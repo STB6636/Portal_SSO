@@ -9,7 +9,7 @@ import {
   readFileAsDataUrl,
   uploadToGoogleDrive,
 } from '@/services/driveStorageService';
-import { showDriveNotConfiguredAlert } from '@/lib/swalHelpers';
+import { showDriveNotConfiguredAlert } from '@/lib/confirmHelpers';
 import { sanitizeImageUrl } from '@/components/layout/SystemUpdateModal';
 import { DriveImage } from '@/components/common/DriveImage';
 

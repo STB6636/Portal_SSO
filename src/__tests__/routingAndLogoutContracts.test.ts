@@ -8,8 +8,9 @@ import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import Swal from 'sweetalert2';
-import { buildLogoutDialogHtml, confirmLogout, escapeHtml } from '@/lib/swalHelpers';
+import { ConfirmDialog } from '@/components/common/ConfirmDialog';
+import { confirmLogout } from '@/lib/confirmHelpers';
+import { useConfirmStore } from '@/stores/useConfirmStore';
 import { RouteGuard } from '@/components/auth/RouteGuard';
 import { AdminShell } from '@/components/layout/AdminShell';
 import MainAppPage from '@/pages/MainAppPage';
@@ -66,48 +67,93 @@ const SAMPLE_APPS: MyAppLaunchCard[] = [
   },
 ];
 
-describe('W1: Branded BMA Logout Modal & XSS Hygiene', () => {
-  it('escapes HTML meta-characters in user fullName and username to prevent XSS', () => {
-    expect(escapeHtml(`<script>alert("x")</script> & 'y'`)).toBe(
-      '&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;y&#39;'
-    );
+describe('W1: Native Tailwind Logout ConfirmDialog & XSS Hygiene', () => {
+  let container: HTMLDivElement;
+  let root: Root;
 
-    const html = buildLogoutDialogHtml({
-      fullName: `<img src=x onerror=alert(1)>สมชาย`,
-      username: `admin" onclick="evil()`,
-      role: 'ADMIN',
-      bureauName: 'สำนักเทศกิจ',
+  beforeEach(() => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    useConfirmStore.setState({ current: null });
+    document.body.classList.remove('bma-modal-open');
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root.render(React.createElement(ConfirmDialog));
     });
-
-    expect(html).not.toContain('<img ');
-    expect(html).not.toContain('<script');
-    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;สมชาย');
-    expect(html).toContain('@admin&quot; onclick=&quot;evil()');
-    expect(html).toContain('bma-swal-logout-shell');
-    expect(html).toContain('ยืนยันการออกจากระบบ');
   });
 
-  it('invokes SweetAlert2 confirmLogout with BMA branded classes and returns boolean result', async () => {
-    const fireSpy = vi.spyOn(Swal, 'fire').mockResolvedValueOnce({
-      isConfirmed: true,
-      isDenied: false,
-      isDismissed: false,
+  afterEach(() => {
+    useConfirmStore.getState().respond(false);
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+    document.body.classList.remove('bma-modal-open');
+  });
+
+  it('safely renders untrusted fullName and username as text without XSS injection', async () => {
+    let result: boolean | null = null;
+    act(() => {
+      void confirmLogout({
+        fullName: `<img src=x onerror=alert(1)>สมชาย`,
+        username: `admin" onclick="evil()`,
+        role: 'ADMIN',
+        bureauName: 'สำนักเทศกิจ',
+      }).then((v) => {
+        result = v;
+      });
     });
 
-    const ok = await confirmLogout({
-      fullName: 'นายทดสอบ ระบบ',
-      username: 'tester01',
-      role: 'USER',
-      bureauName: 'สำนักเทศกิจ',
+    const dialog = document.body.querySelector('[role="alertdialog"]') as HTMLElement;
+    expect(dialog).toBeTruthy();
+    expect(dialog.querySelector('img')).toBeNull();
+    expect(dialog.querySelector('script')).toBeNull();
+    expect(dialog.textContent).toContain('<img src=x onerror=alert(1)>สมชาย');
+    expect(dialog.textContent).toContain('@admin" onclick="evil()');
+    expect(dialog.textContent).toContain('ยืนยันการออกจากระบบ');
+
+    const stayBtn = Array.from(dialog.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('อยู่ในระบบต่อ')
+    )!;
+    await act(async () => {
+      stayBtn.click();
+    });
+    expect(result).toBe(false);
+    expect(document.body.querySelector('[role="alertdialog"]')).toBeNull();
+  });
+
+  it('unmounts ConfirmDialog synchronously on logout confirm so it can never remain stuck over #/login', async () => {
+    let resolved: boolean | null = null;
+    let dialogStillMountedAtResolve: boolean | null = null;
+
+    act(() => {
+      void confirmLogout({
+        fullName: 'นายทดสอบ ระบบ',
+        username: 'tester01',
+        role: 'SUPERADMIN',
+        bureauName: 'สำนักเทศกิจ',
+      }).then((ok) => {
+        resolved = ok;
+        dialogStillMountedAtResolve = useConfirmStore.getState().current !== null;
+      });
     });
 
-    expect(ok).toBe(true);
-    expect(fireSpy).toHaveBeenCalledTimes(1);
-    const callArg = fireSpy.mock.calls[0][0] as unknown as Record<string, unknown>;
-    expect(callArg.showCancelButton).toBe(true);
-    expect(callArg.reverseButtons).toBe(true);
-    expect((callArg.customClass as Record<string, string>).popup).toContain('bma-swal-logout-popup');
-    fireSpy.mockRestore();
+    const dialog = document.body.querySelector('[role="alertdialog"]') as HTMLElement;
+    expect(dialog).toBeTruthy();
+
+    const logoutBtn = Array.from(dialog.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('ออกจากระบบทันที')
+    )!;
+    expect(logoutBtn).toBeTruthy();
+
+    await act(async () => {
+      logoutBtn.click();
+    });
+
+    expect(resolved).toBe(true);
+    expect(dialogStillMountedAtResolve).toBe(false);
+    expect(document.body.querySelector('[role="alertdialog"]')).toBeNull();
   });
 });
 

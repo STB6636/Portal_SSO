@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { useSettings } from '@/contexts/SettingsContext';
 import { verifyGoogleDriveFolder } from '@/services/driveStorageService';
 import { useUiStore } from '@/stores/useUiStore';
+import { confirmDialog, type ConfirmChangeItem } from '@/stores/useConfirmStore';
 
 type VerifyState = {
   checking: boolean;
@@ -11,6 +13,7 @@ type VerifyState = {
 
 export interface SettingsGoogleDriveTabProps {
   form: Record<string, string>;
+  savedMap?: Record<string, string>;
   setVal: (key: string, value: string) => void;
   saving: boolean;
   onSave: () => void;
@@ -45,10 +48,12 @@ const FOLDER_FIELDS = [
 
 export function SettingsGoogleDriveTab({
   form,
+  savedMap,
   setVal,
   saving,
   onSave,
 }: SettingsGoogleDriveTabProps) {
+  const { settings } = useSettings();
   const showToast = useUiStore((s) => s.showToast);
   const [verifyMap, setVerifyMap] = useState<Record<string, VerifyState>>({});
   const [verifyingBeforeSave, setVerifyingBeforeSave] = useState(false);
@@ -86,6 +91,49 @@ export function SettingsGoogleDriveTab({
     return res;
   };
 
+  const collectDriveChanges = (): ConfirmChangeItem[] => {
+    const driveFields: Array<{ key: string; label: string }> = [
+      { key: 'google_drive_script_url', label: 'ลิงก์ Google Apps Script Web App (/exec)' },
+      ...FOLDER_FIELDS.map((f) => ({ key: f.key, label: f.label })),
+    ];
+    const settingsLookup = settings as unknown as Record<string, unknown>;
+    const items: ConfirmChangeItem[] = [];
+    for (const f of driveFields) {
+      const oldVal = String(savedMap?.[f.key] ?? settingsLookup[f.key] ?? '').trim();
+      const newVal = String(form[f.key] ?? '').trim();
+      if (oldVal !== newVal) {
+        items.push({
+          label: f.label,
+          keyName: f.key,
+          oldValue: oldVal,
+          newValue: newVal,
+          monospace: true,
+        });
+      }
+    }
+    return items;
+  };
+
+  const confirmAndSaveDrive = async () => {
+    const changes = collectDriveChanges();
+    if (changes.length === 0) {
+      showToast('ยังไม่มีรายการที่แก้ไขในแท็บ Google Drive', 'info');
+      return;
+    }
+    const confirmed = await confirmDialog({
+      variant: 'emerald',
+      icon: 'fa-brands fa-google-drive',
+      title: 'ยืนยันการบันทึกตั้งค่า Google Drive Bridge',
+      subtitle: `ตรวจสอบรายการที่เปลี่ยนแปลงทั้งหมด ${changes.length} รายการ`,
+      confirmText: 'ยืนยันบันทึก',
+      cancelText: 'ยกเลิก',
+      maxWidth: 'lg',
+      changes,
+    });
+    if (!confirmed) return;
+    onSave();
+  };
+
   const handleSaveWithGuard = async () => {
     const scriptUrl = (form.google_drive_script_url || '').trim();
     const nonEmptyFolders = FOLDER_FIELDS.filter((f) => Boolean((form[f.key] || '').trim()));
@@ -96,7 +144,7 @@ export function SettingsGoogleDriveTab({
     }
 
     if (!scriptUrl) {
-      onSave();
+      await confirmAndSaveDrive();
       return;
     }
 
@@ -143,7 +191,7 @@ export function SettingsGoogleDriveTab({
         return;
       }
 
-      onSave();
+      await confirmAndSaveDrive();
     } finally {
       setVerifyingBeforeSave(false);
     }

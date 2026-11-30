@@ -8,7 +8,7 @@ import { useSettings } from '@/contexts/SettingsContext';
 import { useUiStore } from '@/stores/useUiStore';
 import { useImportSheetStore } from '@/stores/useImportSheetStore';
 import { importService } from '@/services/importService';
-import { confirmAction, showAlert } from '@/lib/swalHelpers';
+import { alertDialog, confirmDialog } from '@/stores/useConfirmStore';
 import { validateCid } from '@/lib/cidValidator';
 import {
   autoMapHeaders,
@@ -93,19 +93,27 @@ export default function PersonnelImportPage() {
           : null;
 
       if (!parsed) {
-        await showAlert('ไฟล์ไม่รองรับ', 'กรุณาเลือกไฟล์ .xlsx หรือ .csv เท่านั้น', 'warning');
+        await alertDialog({
+          variant: 'warning',
+          title: 'ไฟล์ไม่รองรับ',
+          message: 'กรุณาเลือกไฟล์ .xlsx หรือ .csv เท่านั้น',
+        });
         return;
       }
       if (parsed.rows.length === 0) {
-        await showAlert('ไม่พบข้อมูลในไฟล์', 'ไฟล์ที่เลือกไม่มีแถวข้อมูลสำหรับนำเข้า', 'warning');
+        await alertDialog({
+          variant: 'warning',
+          title: 'ไม่พบข้อมูลในไฟล์',
+          message: 'ไฟล์ที่เลือกไม่มีแถวข้อมูลสำหรับนำเข้า',
+        });
         return;
       }
       if (parsed.rows.length > settings.import_max_rows) {
-        await showAlert(
-          'จำนวนแถวเกินขีดจำกัด',
-          `ไฟล์นี้มี ${parsed.rows.length.toLocaleString()} แถว เกินขีดจำกัดที่ระบบตั้งไว้ (${settings.import_max_rows.toLocaleString()} แถวต่อครั้ง)`,
-          'warning'
-        );
+        await alertDialog({
+          variant: 'warning',
+          title: 'จำนวนแถวเกินขีดจำกัด',
+          message: `ไฟล์นี้มี ${parsed.rows.length.toLocaleString()} แถว เกินขีดจำกัดที่ระบบตั้งไว้ (${settings.import_max_rows.toLocaleString()} แถวต่อครั้ง)`,
+        });
         return;
       }
 
@@ -122,11 +130,12 @@ export default function PersonnelImportPage() {
       });
       showToast(`อ่านไฟล์สำเร็จ (${parsed.rows.length.toLocaleString()} แถว)`, 'success');
     } catch (err) {
-      await showAlert(
-        'ไม่สามารถอ่านไฟล์ได้',
-        err instanceof Error ? err.message : 'เกิดข้อผิดพลาดระหว่างอ่านไฟล์',
-        'error'
-      );
+      await alertDialog({
+        variant: 'danger',
+        icon: 'fa-solid fa-circle-xmark',
+        title: 'ไม่สามารถอ่านไฟล์ได้',
+        message: err instanceof Error ? err.message : 'เกิดข้อผิดพลาดระหว่างอ่านไฟล์',
+      });
     } finally {
       setIsParsing(false);
     }
@@ -229,11 +238,12 @@ export default function PersonnelImportPage() {
       await qc.invalidateQueries({ queryKey: ['users'] });
       showToast('ดำเนินการนำเข้าข้อมูลบุคลากรเสร็จสิ้น', 'success');
     } catch (err) {
-      await showAlert(
-        'เกิดข้อผิดพลาดระหว่างบันทึกข้อมูล',
-        err instanceof Error ? err.message : 'ไม่สามารถบันทึกข้อมูลเข้าฐานข้อมูลได้',
-        'error'
-      );
+      await alertDialog({
+        variant: 'danger',
+        icon: 'fa-solid fa-circle-xmark',
+        title: 'เกิดข้อผิดพลาดระหว่างบันทึกข้อมูล',
+        message: err instanceof Error ? err.message : 'ไม่สามารถบันทึกข้อมูลเข้าฐานข้อมูลได้',
+      });
       store.setStep(3);
     } finally {
       setIsCommitting(false);
@@ -242,11 +252,11 @@ export default function PersonnelImportPage() {
 
   const handleRequestCommit = async () => {
     if (!canCommit) {
-      await showAlert(
-        'ยังมีจุดแดงที่ต้องแก้ไข',
-        `พบแถวสีแดงจำนวน ${selectedRedRows.length} แถว กรุณาแก้ไขให้ครบหรือเปิดตัวเลือก "ข้ามแถวสีแดงและนำเข้าเฉพาะแถวที่ผ่าน"`,
-        'warning'
-      );
+      await alertDialog({
+        variant: 'warning',
+        title: 'ยังมีจุดแดงที่ต้องแก้ไข',
+        message: `พบแถวสีแดงจำนวน ${selectedRedRows.length} แถว กรุณาแก้ไขให้ครบหรือเปิดตัวเลือก "ข้ามแถวสีแดงและนำเข้าเฉพาะแถวที่ผ่าน"`,
+      });
       return;
     }
 
@@ -255,14 +265,18 @@ export default function PersonnelImportPage() {
       return;
     }
 
-    const ok = await confirmAction(
-      'ยืนยันนำเข้าข้อมูลบุคลากร',
-      `ต้องการนำเข้าข้อมูลจำนวน ${readyRowsToCommit.length.toLocaleString()} รายการ (${
+    const ok = await confirmDialog({
+      variant: 'emerald',
+      icon: 'fa-solid fa-file-import',
+      title: 'ยืนยันนำเข้าข้อมูลบุคลากร',
+      subtitle: `นำเข้าทั้งหมด ${readyRowsToCommit.length.toLocaleString()} รายการ`,
+      message: `ต้องการนำเข้าข้อมูลจำนวน ${readyRowsToCommit.length.toLocaleString()} รายการ (${
         store.mode === 'UPSERT' ? 'เพิ่มใหม่และอัปเดตข้อมูลเดิม' : 'เพิ่มใหม่เท่านั้น'
       })${store.autoProvision ? ' พร้อมสร้างบัญชีผู้ใช้ SSO อัตโนมัติ' : ''} ใช่หรือไม่?`,
-      'ยืนยันนำเข้าข้อมูล',
-      'question'
-    );
+      confirmText: 'ยืนยันนำเข้าข้อมูล',
+      confirmIcon: 'fa-solid fa-cloud-arrow-up',
+      cancelText: 'ยกเลิก',
+    });
     if (ok) await executeCommit();
   };
 

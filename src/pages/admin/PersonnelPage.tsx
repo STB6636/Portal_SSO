@@ -24,7 +24,7 @@ import {
 } from '@/lib/positionFormatter';
 import { maskCid } from '@/lib/cidValidator';
 import { formatThaiDate, getTodayBeFileTag } from '@/lib/thaiDate';
-import { confirmAction } from '@/lib/swalHelpers';
+import { confirmDialog } from '@/stores/useConfirmStore';
 import { QUERY_KEYS } from '@/lib/queryClient';
 import { useUiStore } from '@/stores/useUiStore';
 import type { OrgFilterState, PersonnelDirectoryItem } from '@/types/domain.types';
@@ -181,12 +181,31 @@ export default function PersonnelPage() {
   };
 
   const handleDelete = async (item: PersonnelDirectoryItem) => {
-    const ok = await confirmAction(
-      'ลบข้อมูลบุคลากร',
-      `ต้องการลบข้อมูล "${item.full_name}" ใช่หรือไม่?`,
-      'ลบ',
-      'warning'
-    );
+    const subtitle = [
+      item.position_display || item.position_name,
+      item.department_name || item.office_name,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
+    const ok = await confirmDialog({
+      variant: 'danger',
+      icon: 'fa-solid fa-trash-can',
+      title: 'ยืนยันการลบข้อมูลบุคลากร',
+      subtitle: 'การดำเนินการนี้ไม่สามารถย้อนกลับได้',
+      targetCard: {
+        icon: 'fa-user',
+        title: item.full_name,
+        badge: maskCid(item.cid),
+        subtitle: subtitle || undefined,
+      },
+      warningNote: {
+        tone: 'danger',
+        text: 'ข้อมูลประวัติและไฟล์รูปภาพ/ลายเซ็นที่เกี่ยวข้องจะถูกลบออกจากระบบ',
+      },
+      confirmText: 'ยืนยันลบข้อมูล',
+      cancelText: 'ยกเลิก',
+    });
     if (!ok) return;
     try {
       await personnelService.deletePersonnel(item.id);

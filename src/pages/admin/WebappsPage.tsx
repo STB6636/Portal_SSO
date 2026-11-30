@@ -7,7 +7,7 @@ import { deleteFromGoogleDrive } from '@/services/driveStorageService';
 import { webappService } from '@/services/webappService';
 import { WebappConfigModal } from '@/components/admin/WebappConfigModal';
 import { useUiStore } from '@/stores/useUiStore';
-import { confirmAction } from '@/lib/swalHelpers';
+import { confirmDialog } from '@/stores/useConfirmStore';
 import { QUERY_KEYS } from '@/lib/queryClient';
 import type { WebappWithRoles } from '@/types/domain.types';
 
@@ -45,12 +45,23 @@ export default function WebappsPage() {
   };
 
   const handleDelete = async (app: WebappWithRoles) => {
-    const ok = await confirmAction(
-      `ลบเว็บแอป "${app.name}"`,
-      'การลบจะยกเลิกสิทธิ์เข้าถึงและระดับสิทธิ์ทั้งหมดของเว็บแอปนี้ ยืนยันหรือไม่?',
-      'ยืนยันลบ',
-      'warning'
-    );
+    const ok = await confirmDialog({
+      variant: 'danger',
+      icon: 'fa-solid fa-trash-can',
+      title: 'ยืนยันการลบเว็บแอปย่อย',
+      subtitle: 'การดำเนินการนี้ไม่สามารถย้อนกลับได้',
+      targetCard: {
+        icon: app.icon || 'fa-window-maximize',
+        title: app.name,
+        badge: app.app_code,
+      },
+      warningNote: {
+        tone: 'danger',
+        text: 'การลบจะยกเลิกสิทธิ์เข้าถึงและระดับสิทธิ์ทั้งหมดของเว็บแอปนี้',
+      },
+      confirmText: 'ยืนยันลบ',
+      cancelText: 'ยกเลิก',
+    });
     if (!ok) return;
     try {
       await webappService.deleteWebapp(app.id);

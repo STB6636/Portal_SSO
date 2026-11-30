@@ -5,7 +5,7 @@ import { useMasterData } from '@/hooks/useMasterData';
 import { masterDataService } from '@/services/masterDataService';
 import { QUERY_KEYS } from '@/lib/queryClient';
 import { useUiStore } from '@/stores/useUiStore';
-import { confirmAction } from '@/lib/swalHelpers';
+import { confirmDialog } from '@/stores/useConfirmStore';
 import { compareLookupCategories, compareLookupItems } from '@/lib/masterDataSort';
 import type { LookupCategoryRow, LookupItemRow } from '@/types/database.types';
 
@@ -88,12 +88,19 @@ export function SettingsLookupsTab() {
       showToast('หมวดหมู่หลักของระบบไม่สามารถลบได้', 'warning');
       return;
     }
-    const ok = await confirmAction(
-      'ลบหมวดหมู่ตัวเลือก',
-      `ต้องการลบหมวดหมู่ "${cat.name_th}" ใช่หรือไม่?`,
-      'ยืนยันลบ',
-      'warning'
-    );
+    const ok = await confirmDialog({
+      variant: 'danger',
+      icon: 'fa-solid fa-trash-can',
+      title: 'ยืนยันลบหมวดหมู่ตัวเลือก',
+      subtitle: 'ลบหมวดหมู่และรายการตัวเลือกที่เกี่ยวข้อง',
+      targetCard: {
+        icon: 'fa-folder-minus',
+        title: cat.name_th,
+        badge: cat.code,
+      },
+      confirmText: 'ยืนยันลบ',
+      cancelText: 'ยกเลิก',
+    });
     if (!ok) return;
     try {
       await masterDataService.deleteLookupCategory(cat.id);
@@ -183,7 +190,19 @@ export function SettingsLookupsTab() {
   };
 
   const handleDeleteItem = async (item: LookupItemRow) => {
-    const ok = await confirmAction('ลบตัวเลือก', `ต้องการลบ "${item.name_th}" ใช่หรือไม่?`, 'ลบ', 'warning');
+    const ok = await confirmDialog({
+      variant: 'danger',
+      icon: 'fa-solid fa-trash-can',
+      title: 'ยืนยันลบตัวเลือก',
+      subtitle: 'ลบรายการนี้ออกจากตัวเลือก Dropdown',
+      targetCard: {
+        icon: 'fa-list-check',
+        title: item.name_th,
+        badge: item.code,
+      },
+      confirmText: 'ยืนยันลบ',
+      cancelText: 'ยกเลิก',
+    });
     if (!ok) return;
     try {
       await masterDataService.deleteLookupItem(item.id);

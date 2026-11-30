@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AdminLayout } from '@/components/layout/AdminLayout';
@@ -74,6 +74,12 @@ export default function SystemSettingsPage() {
     queryKey: QUERY_KEYS.systemSettings,
     queryFn: () => settingsService.listAll(),
   });
+
+  const savedMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const r of rows) map[r.key] = r.value ?? '';
+    return map;
+  }, [rows]);
 
   const [form, setForm] = useState<Record<string, string>>({});
   const hydratedRef = useRef(false);
@@ -163,6 +169,7 @@ export default function SystemSettingsPage() {
         {activeTab === 'general' && (
           <SettingsGeneralTab
             form={form}
+            savedMap={savedMap}
             setVal={setVal}
             saving={saving}
             onSave={() => saveScopedKeys(GENERAL_KEYS)}
@@ -173,6 +180,7 @@ export default function SystemSettingsPage() {
         {activeTab === 'gdrive' && (
           <SettingsGoogleDriveTab
             form={form}
+            savedMap={savedMap}
             setVal={setVal}
             saving={saving}
             onSave={() => void saveScopedKeys(DRIVE_KEYS)}

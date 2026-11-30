@@ -7,7 +7,7 @@ import {
   readFileAsDataUrl,
   uploadToGoogleDrive,
 } from '@/services/driveStorageService';
-import { showDriveNotConfiguredAlert } from '@/lib/swalHelpers';
+import { showDriveNotConfiguredAlert } from '@/lib/confirmHelpers';
 import { getTodayIsoBangkok } from '@/lib/thaiDate';
 import { ThaiDatePicker, focusInvalidThaiDateInput } from '@/components/common/ThaiDatePicker';
 import { SystemUpdateModal, sanitizeImageUrl } from '@/components/layout/SystemUpdateModal';

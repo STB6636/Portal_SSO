@@ -16,7 +16,7 @@ import { useSystemUpdateCheck } from '@/hooks/useSystemUpdateCheck';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient';
-import { confirmLogout } from '@/lib/swalHelpers';
+import { confirmLogout } from '@/lib/confirmHelpers';
 import { formatThaiDateTime, getCurrentYearBeBangkok } from '@/lib/thaiDate';
 import { cleanDisplaySegment } from '@/lib/positionFormatter';
 import { QUERY_KEYS } from '@/lib/queryClient';

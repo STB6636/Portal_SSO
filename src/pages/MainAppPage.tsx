@@ -7,9 +7,10 @@ import { useScopedPermissions } from '@/hooks/useScopedPermissions';
 import { useSystemUpdateCheck } from '@/hooks/useSystemUpdateCheck';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useUiStore } from '@/stores/useUiStore';
+import { useConfirmStore } from '@/stores/useConfirmStore';
 import { ssoService } from '@/services/ssoService';
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient';
-import { confirmLogout } from '@/lib/swalHelpers';
+import { confirmLogout } from '@/lib/confirmHelpers';
 import { formatThaiDate } from '@/lib/thaiDate';
 import { QUERY_KEYS } from '@/lib/queryClient';
 import { DriveImage } from '@/components/common/DriveImage';
@@ -242,7 +243,7 @@ export default function MainAppPage() {
   // Smart TV D-Pad Keyboard Navigation
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (myProfileOpen || showUpdateModal) return;
+      if (myProfileOpen || showUpdateModal || useConfirmStore.getState().current) return;
       const activeTag = (document.activeElement?.tagName || '').toLowerCase();
       if (activeTag === 'input' || activeTag === 'textarea' || activeTag === 'select') {
         if (e.key === 'Escape') (document.activeElement as HTMLElement)?.blur();

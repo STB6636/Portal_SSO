@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import Swal from 'sweetalert2';
 import { AdminLayout } from '@/components/layout/AdminLayout';
 import { OrgHierarchyFilter } from '@/components/common/OrgHierarchyFilter';
 import { DriveImage } from '@/components/common/DriveImage';
@@ -11,7 +10,7 @@ import { useScopedPermissions } from '@/hooks/useScopedPermissions';
 import { resetRequestService, type ResetRequestEnriched } from '@/services/resetRequestService';
 import { QUERY_KEYS } from '@/lib/queryClient';
 import { useUiStore } from '@/stores/useUiStore';
-import { confirmAction } from '@/lib/swalHelpers';
+import { confirmDialog, promptDialog } from '@/stores/useConfirmStore';
 import { formatThaiDateTime } from '@/lib/thaiDate';
 import {
   cleanDisplaySegment,
@@ -52,25 +51,22 @@ interface ResetOrgGroupSection {
 }
 
 async function promptRejectReason(count: number): Promise<{ confirmed: boolean; reason?: string }> {
-  const isDark = document.documentElement.classList.contains('dark');
-  const res = await Swal.fire({
+  const res = await promptDialog({
+    variant: 'danger',
+    icon: 'fa-solid fa-ban',
     title: `ยืนยันไม่อนุมัติคำขอรีเซ็ตรหัส (${count} รายการ)`,
-    text: 'สามารถระบุเหตุผลการไม่อนุมัติเพิ่มเติมได้ (ไม่บังคับ)',
-    input: 'text',
-    inputPlaceholder: 'เช่น ไม่พบการยืนยันตัวตน / ข้อมูลไม่ตรงกัน',
-    icon: 'warning',
-    showCancelButton: true,
-    confirmButtonText: 'ยืนยันไม่อนุมัติ',
-    cancelButtonText: 'ยกเลิก',
-    confirmButtonColor: '#DC2626',
-    cancelButtonColor: '#64748B',
-    background: isDark ? '#11231B' : '#FFFFFF',
-    color: isDark ? '#F1F5F9' : '#1E293B',
-    reverseButtons: true,
+    subtitle: 'สามารถระบุเหตุผลการไม่อนุมัติเพิ่มเติมได้ (ไม่บังคับ)',
+    input: {
+      label: 'เหตุผลการไม่อนุมัติ (ไม่บังคับ)',
+      placeholder: 'เช่น ไม่พบการยืนยันตัวตน / ข้อมูลไม่ตรงกัน',
+    },
+    confirmText: 'ยืนยันไม่อนุมัติ',
+    confirmIcon: 'fa-solid fa-xmark',
+    cancelText: 'ยกเลิก',
   });
   return {
-    confirmed: Boolean(res.isConfirmed),
-    reason: typeof res.value === 'string' && res.value.trim() ? res.value.trim() : undefined,
+    confirmed: res.confirmed,
+    reason: res.value.trim() || undefined,
   };
 }
 
@@ -261,12 +257,19 @@ export default function ResetRequestsPage() {
 
     let rejectReason: string | undefined;
     if (approve) {
-      const ok = await confirmAction(
-        `ยืนยันอนุมัติรีเซ็ตรหัสเข้าใช้ (${ids.length} รายการ)`,
-        'ระบบจะรีเซ็ตรหัสผ่านกลับเป็นตัวเลข 6 หลักท้าย CID และบังคับให้ผู้ใช้งานเปลี่ยนรหัสเข้าใช้ใหม่เมื่อเข้าสู่ระบบครั้งถัดไป',
-        'ยืนยันอนุมัติ',
-        'question'
-      );
+      const ok = await confirmDialog({
+        variant: 'emerald',
+        icon: 'fa-solid fa-key',
+        title: `ยืนยันอนุมัติรีเซ็ตรหัสเข้าใช้ (${ids.length} รายการ)`,
+        subtitle: 'ดำเนินการรีเซ็ตรหัสผ่านเข้าสู่ระบบให้บุคลากรที่เลือก',
+        warningNote: {
+          tone: 'info',
+          text: 'ระบบจะรีเซ็ตรหัสผ่านกลับเป็นตัวเลข 6 หลักท้าย CID และบังคับให้ผู้ใช้งานเปลี่ยนรหัสเข้าใช้ใหม่เมื่อเข้าสู่ระบบครั้งถัดไป',
+        },
+        confirmText: 'ยืนยันอนุมัติ',
+        confirmIcon: 'fa-solid fa-check',
+        cancelText: 'ยกเลิก',
+      });
       if (!ok) return;
     } else {
       const prompt = await promptRejectReason(ids.length);

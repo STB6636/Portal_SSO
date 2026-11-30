@@ -4,6 +4,7 @@ import { getAppRouterConfig } from '@/lib/routerMode';
 import { useAppBootstrap } from '@/hooks/useAppBootstrap';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { ToastContainer } from '@/components/common/ToastContainer';
+import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { RouteGuard } from '@/components/auth/RouteGuard';
 import { AdminShell } from '@/components/layout/AdminShell';
 import MainAppPage from '@/pages/MainAppPage';
@@ -232,6 +233,7 @@ function AppRoutes() {
         </Routes>
       </Suspense>
       <ToastContainer />
+      <ConfirmDialog />
     </>
   );
 }

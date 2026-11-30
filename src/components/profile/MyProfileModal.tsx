@@ -22,7 +22,7 @@ import {
   readFileAsDataUrl,
   uploadToGoogleDrive,
 } from '@/services/driveStorageService';
-import { showDriveNotConfiguredAlert } from '@/lib/swalHelpers';
+import { showDriveNotConfiguredAlert } from '@/lib/confirmHelpers';
 import { cleanDisplaySegment, formatOrgDisplay } from '@/lib/positionFormatter';
 import { formatThaiDate, getRetirementDateInfo } from '@/lib/thaiDate';
 import { QUERY_KEYS } from '@/lib/queryClient';

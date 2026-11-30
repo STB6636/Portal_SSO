@@ -5,7 +5,7 @@ import { ResponsiveModal } from '@/components/common/ResponsiveModal';
 import { settingsService } from '@/services/settingsService';
 import { QUERY_KEYS } from '@/lib/queryClient';
 import { useUiStore } from '@/stores/useUiStore';
-import { confirmAction } from '@/lib/swalHelpers';
+import { confirmDialog } from '@/stores/useConfirmStore';
 import type { ApiScopeCatalogRow } from '@/types/database.types';
 
 const ENDPOINT_SUMMARY: Array<{ method: string; path: string; scope: string; desc: string }> = [
@@ -131,7 +131,20 @@ export default function ApiCatalogAndPresetsPage() {
   };
 
   const handleDeleteScope = async (sc: ApiScopeCatalogRow) => {
-    const ok = await confirmAction('ลบ API Scope', `ต้องการลบ "${sc.code}" ใช่หรือไม่?`, 'ลบ', 'warning');
+    const ok = await confirmDialog({
+      variant: 'danger',
+      icon: 'fa-solid fa-trash-can',
+      title: 'ยืนยันลบ API Scope',
+      subtitle: 'การดำเนินการนี้ไม่สามารถย้อนกลับได้',
+      targetCard: {
+        icon: 'fa-code',
+        title: sc.name_th || sc.code,
+        badge: sc.code,
+        subtitle: sc.description || undefined,
+      },
+      confirmText: 'ยืนยันลบ',
+      cancelText: 'ยกเลิก',
+    });
     if (!ok) return;
     try {
       await settingsService.deleteApiScope(sc.code);
