@@ -1,21 +1,22 @@
 /**
  * =============================================================================
- * Google Apps Script — Drive Storage Bridge v2.7.0
+ * Google Apps Script — Drive Storage Bridge v2.8.0
  * Portal SSO (BMA Municipal Police / สำนักเทศกิจ กรุงเทพมหานคร)
  * =============================================================================
  *
- * ความสามารถหลักในเวอร์ชัน 2.7.0:
+ * ความสามารถหลักในเวอร์ชัน 2.8.0:
  *   1. Safe Multi-Tier Sharing (trySetFilePublic_): แก้ปัญหา
  *      "Exception: Access denied: DriveApp." บน Google Workspace / Shared Drive
  *      โดยรองรับลำดับชั้น: ANYONE_WITH_LINK -> Inherited Folder -> DOMAIN_WITH_LINK -> Restricted (Proxy)
- *   2. Sub-Folder Separation (getOrCreateSubFolder_): แยกโฟลเดอร์ย่อยตามชื่อบุคลากร
- *      เช่น {คำนำหน้า}{ชื่อ} {นามสกุล}_{CID 4 หลักท้าย} หรือ Webapp_Icons / System_Announcements
+ *   2. Sub-Folder Separation (getOrCreateSubFolder_ & getOrCreateFolderPath_):
+ *      รองรับทั้งโฟลเดอร์ย่อย 1 ชั้น (Portal SSO: บุคลากร / Webapp_Icons / System_Announcements)
+ *      และโฟลเดอร์ย่อย 2 ชั้น (`subFolderPath: [layer1, layer2]` เช่น Vehicle App: ทะเบียนรถ/ใบอนุญาต -> วันเดือนปี พ.ศ.)
  *   3. Atomic Replace & Safe Trash (replaceFileUrl + POST action="delete"):
- *      ลบไฟล์เก่าลงถังขยะเฉพาะไฟล์ที่อยู่ภายใน rootFolderId (Depth 1 หรือ Depth 2 เท่านั้น)
+ *      ลบไฟล์เก่าลงถังขยะเฉพาะไฟล์ที่อยู่ภายใน rootFolderId (Depth 1, 2 หรือ 3)
  *   4. Zero-CORS Image Proxy (GET ?action=getBase64&fileId=...&folderId=...):
  *      ส่งภาพ Base64 Data URL สำหรับ <DriveImage /> Fallback ชั้นที่ 3 และลายเซ็นบน Canvas ก.พ. ๗
- *   5. Enhanced Verify & Quota (GET ?action=verify / ?action=quota):
- *      รายงาน version, sharingAccess และนับไฟล์รวมโฟลเดอร์ย่อย 1 ชั้น (subFolderCount)
+ *   5. Enhanced Verify & Quota (GET ?action=verify / ?action=quota + POST ping/testFolder):
+ *      รายงาน version, sharingAccess และนับไฟล์รวมโฟลเดอร์ย่อยได้สูงสุด 2 ชั้น (Depth 3)
  *
  * วิธีอัปเดต Deploy (Deploy -> Manage deployments -> Edit -> New version):
  *   - Execute as: Me
@@ -23,7 +24,7 @@
  * =============================================================================
  */
 
-var BRIDGE_VERSION = '2.7.0';
+var BRIDGE_VERSION = '2.8.0';
 var MAX_BASE64_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
 
 /**
@@ -53,12 +54,13 @@ function extractDriveFileId_(raw) {
 }
 
 /**
- * ทำความสะอาดชื่อโฟลเดอร์ย่อยให้ปลอดภัยสำหรับ Google Drive
+ * ทำความสะอาดชื่อโฟลเดอร์ย่อยให้ปลอดภัยสำหรับ Google Drive (แปลง / เป็น -)
  */
 function sanitizeSubFolderName_(raw) {
   if (!raw) return '';
   var cleaned = String(raw)
-    .replace(/[/\\:*?"<>|]/g, ' ')
+    .replace(/\//g, '-')
+    .replace(/[\\:*?"<>|]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   if (cleaned.length > 100) {
@@ -89,7 +91,36 @@ function getOrCreateSubFolder_(rootFolder, rawSubFolderName) {
 }
 
 /**
- * ตรวจสอบว่าไฟล์อยู่ภายใน rootFolderId (ระดับ 1 หรือโฟลเดอร์ย่อยระดับ 2 เท่านั้น)
+ * สร้าง/ค้นหาเส้นทางซับโฟลเดอร์หลายชั้น (สูงสุด 3 ชั้น เช่น [ทะเบียน/ใบอนุญาต, วันเดือนปี])
+ */
+function getOrCreateFolderPath_(rootFolder, rawSegments) {
+  var current = rootFolder;
+  var level1FolderId = '';
+  var resolved = [];
+  if (!rawSegments || !rawSegments.length) {
+    return { folder: rootFolder, level1FolderId: '', pathSegments: [], subFolderName: '' };
+  }
+  var maxDepth = Math.min(rawSegments.length, 3);
+  for (var i = 0; i < maxDepth; i++) {
+    var step = getOrCreateSubFolder_(current, rawSegments[i]);
+    if (step.subFolderName) {
+      current = step.folder;
+      resolved.push(step.subFolderName);
+      if (resolved.length === 1) {
+        level1FolderId = current.getId();
+      }
+    }
+  }
+  return {
+    folder: current,
+    level1FolderId: level1FolderId,
+    pathSegments: resolved,
+    subFolderName: resolved.join(' / '),
+  };
+}
+
+/**
+ * ตรวจสอบว่าไฟล์อยู่ภายใน rootFolderId (ระดับ 1, ระดับ 2 หรือระดับ 3)
  */
 function isFileWithinRootFolder_(file, rootFolderId) {
   if (!file || !rootFolderId) return false;
@@ -106,6 +137,12 @@ function isFileWithinRootFolder_(file, rootFolderId) {
       while (grandParents.hasNext()) {
         var gp = grandParents.next();
         if (gp.getId() === targetId) return true;
+
+        var greatGrandParents = gp.getParents();
+        while (greatGrandParents.hasNext()) {
+          var ggp = greatGrandParents.next();
+          if (ggp.getId() === targetId) return true;
+        }
       }
     }
   } catch (_) {
@@ -453,9 +490,34 @@ function scanFolderStats_(folderId, deadlineMs) {
             sizeBytes += sf.getSize();
           } catch (_) {}
         }
+        // 2.2 Scan 2nd-level child sub-folders (Depth 3, e.g., Vehicle App Layer 2 date folders)
+        if (!truncated) {
+          var nestedFolders = sub.getFolders();
+          while (nestedFolders.hasNext()) {
+            if (fileCount >= MAX_FILES || Date.now() >= deadlineMs) {
+              truncated = true;
+              break;
+            }
+            var nested = nestedFolders.next();
+            if (nested.isTrashed()) continue;
+            subFolderCount++;
+            var nestedFiles = nested.getFiles();
+            while (nestedFiles.hasNext()) {
+              if (fileCount >= MAX_FILES || Date.now() >= deadlineMs) {
+                truncated = true;
+                break;
+              }
+              var nf = nestedFiles.next();
+              if (nf.isTrashed()) continue;
+              fileCount++;
+              try {
+                sizeBytes += nf.getSize();
+              } catch (_) {}
+            }
+          }
+        }
       }
     }
-
     return {
       accessible: true,
       folderName: folder.getName(),
@@ -492,6 +554,37 @@ function doPost(e) {
     var payload = JSON.parse(e.postData.contents);
     var action = payload.action || 'upload';
 
+    // Action: Ping / Verify / TestFolder via POST (for clients falling back from GET)
+    if (action === 'ping' || action === 'verify' || action === 'testFolder') {
+      var checkFolderId = String(payload.folderId || '').trim();
+      if (!checkFolderId) {
+        return jsonResponse_({
+          ok: true,
+          success: true,
+          version: BRIDGE_VERSION,
+          message: 'เชื่อมต่อ Google Apps Script Web App สำเร็จ (Bridge v' + BRIDGE_VERSION + ')',
+        });
+      }
+      var verifiedFolder = DriveApp.getFolderById(checkFolderId);
+      if (verifiedFolder.isTrashed()) {
+        return jsonResponse_({
+          ok: false,
+          success: false,
+          version: BRIDGE_VERSION,
+          message: 'โฟลเดอร์ปลายทางอยู่ในถังขยะ (Trashed)',
+        });
+      }
+      return jsonResponse_({
+        ok: true,
+        success: true,
+        version: BRIDGE_VERSION,
+        folderId: verifiedFolder.getId(),
+        folderName: verifiedFolder.getName(),
+        folderUrl: verifiedFolder.getUrl(),
+        message: 'เชื่อมต่อโฟลเดอร์ "' + verifiedFolder.getName() + '" สำเร็จ (Bridge v' + BRIDGE_VERSION + ')',
+      });
+    }
+
     // Action: Delete existing file safely within root folder
     if (action === 'delete') {
       var delFolderId = payload.folderId || '';
@@ -515,16 +608,18 @@ function doPost(e) {
       });
     }
 
-    // Action: Upload file
-    var folderId = payload.folderId || '';
-    var base64Data = payload.base64 || '';
-    var filename = payload.filename || ('portal_upload_' + Date.now());
+    // Action: Upload file (supports both Portal SSO & Vehicle App keys + 2-level subFolderPath)
+    var folderId = payload.folderId || payload.rootFolderId || '';
+    var base64Data = payload.base64 || payload.base64Data || payload.base64DataUrl || '';
+    var filename = payload.filename || payload.fileName || ('portal_upload_' + Date.now());
     var mimeType = payload.mimeType || 'application/octet-stream';
+    var rawSubFolderPath = Array.isArray(payload.subFolderPath) ? payload.subFolderPath : null;
     var rawSubFolderName = payload.subFolderName || '';
     var replaceFileRef = payload.replaceFileUrl || payload.replaceFileId || '';
 
     if (!folderId || !base64Data) {
       return jsonResponse_({
+        ok: false,
         success: false,
         message: 'ข้อมูลไม่ครบถ้วน (ต้องระบุ folderId และ base64)',
       });
@@ -535,13 +630,17 @@ function doPost(e) {
 
     if (decoded.length > 25 * 1024 * 1024) {
       return jsonResponse_({
+        ok: false,
         success: false,
         message: 'ไฟล์มีขนาดใหญ่เกิน 25 MB',
       });
     }
 
     var rootFolder = DriveApp.getFolderById(folderId);
-    var subTarget = getOrCreateSubFolder_(rootFolder, rawSubFolderName);
+    var subTarget =
+      rawSubFolderPath && rawSubFolderPath.length > 0
+        ? getOrCreateFolderPath_(rootFolder, rawSubFolderPath)
+        : getOrCreateSubFolder_(rootFolder, rawSubFolderName);
     var targetFolder = subTarget.folder;
 
     var blob = Utilities.newBlob(decoded, mimeType, filename);
@@ -569,11 +668,17 @@ function doPost(e) {
         : 'https://drive.google.com/file/d/' + newFileId + '/view?usp=sharing';
 
     return jsonResponse_({
+      ok: true,
       success: true,
+      version: BRIDGE_VERSION,
       url: publicUrl,
       fileId: newFileId,
+      fileName: filename,
+      folderId: targetFolder.getId(),
+      level1FolderId: subTarget.level1FolderId || targetFolder.getId(),
       folderName: rootFolder.getName(),
       subFolderName: subTarget.subFolderName || undefined,
+      subFolderPath: subTarget.pathSegments || undefined,
       mimeType: mimeType,
       sizeBytes: decoded.length,
       sharingMode: shareResult.sharingMode,
