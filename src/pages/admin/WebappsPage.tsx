@@ -78,7 +78,7 @@ export default function WebappsPage() {
   return (
     <AdminLayout
       title="จัดการระบบเว็บแอปย่อย"
-      subtitle="ลงทะเบียนเว็บแอปย่อย นิยามระดับสิทธิ์รายแอป ตั้งค่า API Key และ Allowed Origins"
+      subtitle="ลงทะเบียนเว็บแอปย่อย ตั้งค่า API Key, Scopes และ Allowed Origins"
       activePage="webapps"
     >
     <div className="space-y-5">
@@ -91,7 +91,7 @@ export default function WebappsPage() {
             จัดการระบบเว็บแอปย่อย (Sub-Webapps Registry)
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-            ลงทะเบียนเว็บแอปย่อย นิยามระดับสิทธิ์รายแอปไม่จำกัดขั้น ตั้งค่า API Key, Scopes และ Allowed Origins (เฉพาะ SUPERADMIN)
+            ลงทะเบียนเว็บแอปย่อย ตั้งค่า API Key, Scopes และ Allowed Origins (เฉพาะ SUPERADMIN)
           </p>
         </div>
 
@@ -198,7 +198,7 @@ export default function WebappsPage() {
                   ))}
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 pt-1 text-center text-[11px]">
+                <div className="grid grid-cols-2 gap-2 pt-1 text-center text-[11px]">
                   <div className="rounded-lg bg-slate-50 dark:bg-slate-800/60 py-1.5">
                     <div className="text-slate-400">ผู้มีสิทธิ์</div>
                     <div className="font-bold text-slate-800 dark:text-slate-100">
@@ -209,12 +209,6 @@ export default function WebappsPage() {
                     <div className="text-slate-400">API Scopes</div>
                     <div className="font-bold text-slate-800 dark:text-slate-100">
                       {(app.scopes || []).length}
-                    </div>
-                  </div>
-                  <div className="rounded-lg bg-slate-50 dark:bg-slate-800/60 py-1.5">
-                    <div className="text-slate-400">Auto-Grant</div>
-                    <div className="font-bold text-emerald-600 dark:text-emerald-400">
-                      {app.auto_grant_on_provision ? 'เปิด' : 'ปิด'}
                     </div>
                   </div>
                 </div>

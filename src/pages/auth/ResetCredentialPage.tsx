@@ -13,8 +13,8 @@ export default function ResetCredentialPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (password.length < 8 || password !== confirm) {
-      showToast('รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษรและตรงกันทั้งสองช่อง', 'error');
+    if (password.length < 6 || password !== confirm) {
+      showToast('รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษรและตรงกันทั้งสองช่อง', 'error');
       return;
     }
     setSaving(true);
@@ -40,13 +40,14 @@ export default function ResetCredentialPage() {
         </div>
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           <div>
-            <label className="block text-xs font-bold mb-1">รหัสเข้าใช้ใหม่</label>
+            <label className="block text-xs font-bold mb-1">รหัสเข้าใช้ใหม่ (อย่างน้อย 6 ตัวอักษร)</label>
             <input
               type="password"
               required
-              minLength={8}
+              minLength={6}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              placeholder="อย่างน้อย 6 ตัวอักษร"
               className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm"
             />
           </div>
@@ -55,9 +56,10 @@ export default function ResetCredentialPage() {
             <input
               type="password"
               required
-              minLength={8}
+              minLength={6}
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
+              placeholder="กรอกรหัสเข้าใช้ใหม่อีกครั้ง"
               className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm"
             />
           </div>

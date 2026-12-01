@@ -8,10 +8,10 @@ import React, {
   Suspense,
 } from 'react';
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useSettings } from '@/contexts/SettingsContext';
 import { useScopedPermissions } from '@/hooks/useScopedPermissions';
+import { usePendingResetRequests } from '@/hooks/usePendingResetRequests';
 import { useSystemUpdateCheck } from '@/hooks/useSystemUpdateCheck';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useUiStore } from '@/stores/useUiStore';
@@ -19,7 +19,6 @@ import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient';
 import { confirmLogout } from '@/lib/confirmHelpers';
 import { formatThaiDateTime, getCurrentYearBeBangkok } from '@/lib/thaiDate';
 import { cleanDisplaySegment } from '@/lib/positionFormatter';
-import { QUERY_KEYS } from '@/lib/queryClient';
 import { AdminMainSkeleton } from './AdminMainSkeleton';
 import { SystemUpdateModal, sanitizeImageUrl } from './SystemUpdateModal';
 import { DriveImage } from '@/components/common/DriveImage';
@@ -96,20 +95,12 @@ export function AdminShell({ children }: { children?: React.ReactNode }) {
 
   const { versionInfo, showUpdateModal, openUpdateModal, dismissModal } = useSystemUpdateCheck(settings);
 
-  const { data: pendingResetRows = [] } = useQuery({
-    queryKey: QUERY_KEYS.resetRequests('PENDING'),
+  const {
+    items: pendingResetRows,
+    count: pendingResetCount,
+    refetch: refetchPendingResets,
+  } = usePendingResetRequests({
     enabled: Boolean(user && isAdminOrAbove && isSupabaseConfigured),
-    refetchInterval: 60_000,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('credential_reset_requests')
-        .select('id, reason, created_at, user_id')
-        .eq('status', 'PENDING')
-        .order('created_at', { ascending: false })
-        .limit(10);
-      if (error) return [];
-      return data ?? [];
-    },
   });
 
   const routeDefault = ROUTE_META_MAP[location.pathname] || {
@@ -162,8 +153,6 @@ export function AdminShell({ children }: { children?: React.ReactNode }) {
   }, []);
 
   const shellContextValue = useMemo(() => ({ setHeaderMeta }), [setHeaderMeta]);
-
-  const pendingResetCount = pendingResetRows.length;
 
   const navItems = useMemo<NavItemDef[]>(
     () =>
@@ -514,7 +503,13 @@ export function AdminShell({ children }: { children?: React.ReactNode }) {
               <div className="relative" ref={bellRef}>
                 <button
                   type="button"
-                  onClick={() => setBellOpen((v) => !v)}
+                  onClick={() => {
+                    const next = !bellOpen;
+                    setBellOpen(next);
+                    if (next) {
+                      void refetchPendingResets();
+                    }
+                  }}
                   className="relative w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-200 transition"
                   aria-label="แจ้งเตือนคำขอรีเซ็ตรหัสเข้าใช้"
                 >
@@ -542,26 +537,36 @@ export function AdminShell({ children }: { children?: React.ReactNode }) {
                         <p className="text-center text-xs text-slate-400 py-5">ไม่มีคำขอรออนุมัติในขอบเขตสังกัด</p>
                       ) : (
                         <>
-                          {pendingResetRows.slice(0, 4).map((r: { id: string; reason: string | null; created_at: string }) => (
-                            <button
-                              key={r.id}
-                              type="button"
-                              onClick={() => {
-                                setBellOpen(false);
-                                navigate('/admin/reset-requests');
-                              }}
-                              className="w-full text-left p-2.5 rounded-xl border border-amber-200/70 dark:border-amber-900/50 bg-amber-50/50 dark:bg-amber-950/30 hover:bg-amber-50 transition text-xs"
-                            >
-                              <p className="font-bold text-slate-800 dark:text-slate-100 truncate">
-                                คำขอรีเซ็ตรหัสเริ่มต้น
-                              </p>
-                              <p className="text-[11px] text-slate-500 truncate mt-0.5">{r.reason || 'ผู้ใช้ขอรีเซ็ตรหัสผ่าน'}</p>
-                              <p className="text-[10px] font-mono text-amber-700 dark:text-amber-300 mt-1">
-                                <i className="fa-regular fa-clock mr-1" />
-                                {formatThaiDateTime(r.created_at)}
-                              </p>
-                            </button>
-                          ))}
+                          {pendingResetRows.slice(0, 4).map((r) => {
+                            const requesterLabel = r.requester_name || r.requester_username;
+                            return (
+                              <button
+                                key={r.id}
+                                type="button"
+                                onClick={() => {
+                                  setBellOpen(false);
+                                  navigate('/admin/reset-requests');
+                                }}
+                                className="w-full text-left p-2.5 rounded-xl border border-amber-200/70 dark:border-amber-900/50 bg-amber-50/50 dark:bg-amber-950/30 hover:bg-amber-50 dark:hover:bg-amber-950/50 transition text-xs"
+                              >
+                                <p className="font-bold text-slate-800 dark:text-slate-100 truncate">
+                                  {requesterLabel || 'คำขอรีเซ็ตรหัสเริ่มต้น'}
+                                </p>
+                                {r.requester_name && r.requester_username && (
+                                  <p className="text-[10px] font-mono text-slate-400 truncate">
+                                    @{r.requester_username}
+                                  </p>
+                                )}
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                  {r.reason || 'ผู้ใช้ขอรีเซ็ตรหัสผ่าน'}
+                                </p>
+                                <p className="text-[10px] font-mono text-amber-700 dark:text-amber-300 mt-1">
+                                  <i className="fa-regular fa-clock mr-1" />
+                                  {formatThaiDateTime(r.created_at)}
+                                </p>
+                              </button>
+                            );
+                          })}
                           <button
                             type="button"
                             onClick={() => {

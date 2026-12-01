@@ -108,8 +108,8 @@ Deno.serve(async (req: Request) => {
 
       const { new_password } = await req.json();
       const nextPassword = String(new_password || '');
-      if (nextPassword.length < 8) {
-        return jsonResponse({ success: false, message: 'รหัสเข้าใช้ใหม่ต้องมีอย่างน้อย 8 ตัวอักษร' }, 400);
+      if (nextPassword.length < 6) {
+        return jsonResponse({ success: false, message: 'รหัสเข้าใช้ใหม่ต้องมีอย่างน้อย 6 ตัวอักษร' }, 400);
       }
 
       // Use GoTrue user-scoped PUT /auth/v1/user instead of admin.updateUserById()

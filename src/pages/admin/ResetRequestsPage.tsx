@@ -102,7 +102,6 @@ export default function ResetRequestsPage() {
     data: requests = [],
     isLoading,
     isFetching,
-    refetch,
   } = useQuery({
     queryKey: QUERY_KEYS.resetRequests('ALL'),
     queryFn: () => resetRequestService.list(),
@@ -284,10 +283,7 @@ export default function ResetRequestsPage() {
           ? await resetRequestService.approveOrReject(ids[0], approve, rejectReason)
           : await resetRequestService.bulkApproveOrReject(ids, approve, rejectReason);
 
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: QUERY_KEYS.resetRequests('ALL') }),
-        qc.invalidateQueries({ queryKey: QUERY_KEYS.resetRequests('PENDING') }),
-      ]);
+      await qc.invalidateQueries({ queryKey: ['reset-requests'] });
       setSelectedIds([]);
       showToast(
         res?.message || (approve ? 'อนุมัติรีเซ็ตรหัสเข้าใช้เรียบร้อยแล้ว' : 'ปฏิเสธคำขอเรียบร้อยแล้ว'),
@@ -487,7 +483,7 @@ export default function ResetRequestsPage() {
               </button>
               <button
                 type="button"
-                onClick={() => void refetch()}
+                onClick={() => void qc.invalidateQueries({ queryKey: ['reset-requests'] })}
                 disabled={isFetching}
                 className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition"
               >

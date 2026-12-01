@@ -39,12 +39,6 @@ Deno.serve(async (req: Request) => {
           ? [body.personnel_id]
           : [];
 
-      const { data: autoApps } = await admin
-        .from('webapps')
-        .select('id, webapp_roles(id, is_default_on_grant)')
-        .eq('auto_grant_on_provision', true)
-        .eq('status', 'ACTIVE');
-
       let created = 0;
       const skipped: Array<{ personnel_id: string; reason: string }> = [];
 
@@ -106,25 +100,8 @@ Deno.serve(async (req: Request) => {
           continue;
         }
 
-        // Auto-grant active webapps using is_default_on_grant role
-        for (const app of autoApps ?? []) {
-          const roles = (app.webapp_roles as Array<{ id: string; is_default_on_grant: boolean }>) || [];
-          const defaultRole = roles.find((r) => r.is_default_on_grant) || roles[0];
-          if (defaultRole) {
-            await admin
-              .from('user_app_permissions')
-              .upsert(
-                {
-                  user_id: authCreated.user.id,
-                  webapp_id: app.id,
-                  webapp_role_id: defaultRole.id,
-                  is_allowed: true,
-                  granted_by: actor.id,
-                },
-                { onConflict: 'user_id,webapp_id' }
-              );
-          }
-        }
+        // Default-Deny policy: newly provisioned accounts start with 0 sub-webapp permissions
+        // until explicitly granted by SUPERADMIN or scoped ADMIN via /admin/app-access.
         created += 1;
       }
 

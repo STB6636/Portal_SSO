@@ -27,7 +27,7 @@ export default function DashboardPage() {
     labels: (stats?.personnel_by_office ?? []).map((x) => x.name),
     datasets: [
       {
-        label: 'จำนวนบุคลากร',
+        label: 'บุคลากรปฏิบัติงาน',
         data: (stats?.personnel_by_office ?? []).map((x) => x.count),
         backgroundColor: '#00744B',
         borderRadius: 8,
@@ -69,9 +69,11 @@ export default function DashboardPage() {
             <div className="deco-2" />
             <div className="stat-content flex items-center justify-between gap-3">
               <div>
-                <p className="text-xs font-bold text-emerald-100">บุคลากรทั้งหมดในขอบเขต</p>
+                <p className="text-xs font-bold text-emerald-100">บุคลากรปฏิบัติงานทั้งหมด</p>
                 <p className="text-3xl font-black mt-1">{stats?.total_personnel ?? 0}</p>
-                <p className="text-[11px] text-emerald-200 mt-0.5">ปฏิบัติราชการ {stats?.active_personnel ?? 0} คน</p>
+                <p className="text-[11px] text-emerald-200 mt-0.5">
+                  ปฏิบัติราชการ {stats?.active_personnel ?? 0} · ช่วยราชการ {stats?.seconded_personnel ?? 0} คน
+                </p>
               </div>
               <div className="stat-icon-box">
                 <i className="fa-solid fa-users" />
@@ -127,14 +129,24 @@ export default function DashboardPage() {
         {/* Charts */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div className="lg:col-span-7 bma-card p-5">
-            <h3 className="font-extrabold text-sm mb-4">จำนวนบุคลากรแยกตามสำนักงาน/กอง</h3>
+            <div className="mb-4">
+              <h3 className="font-extrabold text-sm">บุคลากรปฏิบัติงานตามสังกัด</h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                นับเฉพาะบุคลากรสถานะปฏิบัติราชการและช่วยราชการ
+              </p>
+            </div>
             <div className="h-64">
               <Bar data={barData} options={{ responsive: true, maintainAspectRatio: false }} />
             </div>
           </div>
 
           <div className="lg:col-span-5 bma-card p-5">
-            <h3 className="font-extrabold text-sm mb-4">สัดส่วนตามประเภทตำแหน่ง</h3>
+            <div className="mb-4">
+              <h3 className="font-extrabold text-sm">สัดส่วนประเภทตำแหน่ง (เฉพาะปฏิบัติงาน)</h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                จำแนกตามประเภทตำแหน่งของบุคลากรปฏิบัติราชการและช่วยราชการ
+              </p>
+            </div>
             <div className="h-64 flex items-center justify-center">
               <Doughnut data={doughnutData} options={{ responsive: true, maintainAspectRatio: false }} />
             </div>

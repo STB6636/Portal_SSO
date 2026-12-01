@@ -29,28 +29,11 @@ interface ResolvedAppPermission {
 async function resolveActiveAppPermissionForUser(
   admin: AdminClient,
   userId: string,
-  portalRole: string,
+  _portalRole: string,
   portalAdminScope: AuthenticatedAdminScope | null,
   webappId: string
 ): Promise<ResolvedAppPermission | null> {
-  if (portalRole === 'SUPERADMIN') {
-    const { data: topRole } = await admin
-      .from('webapp_roles')
-      .select('role_code, role_name_th, hierarchy_level')
-      .eq('webapp_id', webappId)
-      .eq('is_active', true)
-      .order('is_app_admin', { ascending: false })
-      .order('hierarchy_level', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    return {
-      role_code: topRole?.role_code || 'SUPERADMIN',
-      role_name_th: topRole?.role_name_th || 'SuperAdmin',
-      hierarchy_level: topRole?.hierarchy_level ?? 90,
-      admin_scope: null,
-    };
-  }
-
+  // Default-Deny for all accounts (including SUPERADMIN): require explicit active user_app_permissions row
   const { data: perm } = await admin
     .from('user_app_permissions')
     .select(
@@ -88,7 +71,6 @@ async function getActiveAppHierarchyLevel(
   webappId: string
 ): Promise<number> {
   if (!actor) return 0;
-  if (actor.role === 'SUPERADMIN') return 99;
   const resolved = await resolveActiveAppPermissionForUser(
     admin,
     actor.id,
@@ -155,13 +137,11 @@ async function resolveModeBActor(
 
   // Project effective per-app role & admin_scope onto the Mode B actor for scoped directory queries
   const effectiveActor: AuthenticatedActor =
-    baseActor.role === 'SUPERADMIN'
-      ? baseActor
-      : appPerm && appPerm.hierarchy_level >= 90
-        ? { ...baseActor, role: 'SUPERADMIN', admin_scope: null }
-        : appPerm && appPerm.hierarchy_level >= 50
-          ? { ...baseActor, role: 'ADMIN', admin_scope: appPerm.admin_scope }
-          : { ...baseActor, role: 'USER', admin_scope: null };
+    appPerm && appPerm.hierarchy_level >= 90
+      ? { ...baseActor, role: 'SUPERADMIN', admin_scope: null }
+      : appPerm && appPerm.hierarchy_level >= 50
+        ? { ...baseActor, role: 'ADMIN', admin_scope: appPerm.admin_scope }
+        : { ...baseActor, role: 'USER', admin_scope: null };
 
   return { actor: effectiveActor, errorResponse: null };
 }

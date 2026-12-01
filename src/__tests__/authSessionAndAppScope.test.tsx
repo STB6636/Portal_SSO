@@ -298,14 +298,16 @@ describe('Auth Session Resilience & 3-Role Per-Webapp Admin Scope', () => {
         );
       });
 
-      // Enable access and pick ADMIN role
-      const allowCheckbox = container.querySelector('input[type="checkbox"]') as HTMLInputElement;
+      // Enable access via Toggle Switch and pick ADMIN role
+      const allowToggle = container.querySelector('button[role="switch"]') as HTMLButtonElement;
+      expect(allowToggle).not.toBeNull();
       const roleSelect = container.querySelector('select') as HTMLSelectElement;
       const selectSetter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
 
       act(() => {
-        allowCheckbox.click();
+        allowToggle.click();
       });
+      expect(allowToggle.getAttribute('aria-checked')).toBe('true');
       act(() => {
         selectSetter.call(roleSelect, 'r-adm');
         roleSelect.dispatchEvent(new Event('change', { bubbles: true }));
@@ -363,7 +365,7 @@ describe('Auth Session Resilience & 3-Role Per-Webapp Admin Scope', () => {
     }
   });
 
-  it('WebappConfigModal locks Tab 2 strictly to the 3 canonical roles (SUPERADMIN, ADMIN, USER) with no add/delete role controls', () => {
+  it('WebappConfigModal exposes 3 streamlined tabs without the redundant per-app role tab or auto-grant checkbox', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     act(() => {
       root.render(
@@ -388,21 +390,10 @@ describe('Auth Session Resilience & 3-Role Per-Webapp Admin Scope', () => {
       );
     });
 
-    const tab2Btn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('2. ระดับสิทธิ์รายแอป (3)')
-    ) as HTMLButtonElement;
-    expect(tab2Btn).toBeTruthy();
-
-    act(() => {
-      tab2Btn.click();
-    });
-
-    expect(container.textContent).not.toContain('เพิ่มระดับสิทธิ์ใหม่');
-    const roleCodeInputs = Array.from(container.querySelectorAll('input[readonly]')).map(
-      (el) => (el as HTMLInputElement).value
-    );
-    expect(roleCodeInputs).toContain('SUPERADMIN');
-    expect(roleCodeInputs).toContain('ADMIN');
-    expect(roleCodeInputs).toContain('USER');
+    expect(container.textContent).not.toContain('ระดับสิทธิ์รายแอป');
+    expect(container.textContent).not.toContain('auto_grant_on_provision');
+    expect(container.textContent).toContain('1. ข้อมูลทั่วไป');
+    expect(container.textContent).toContain('2. API Key, Scopes & Origins');
+    expect(container.textContent).toContain('3. สรุปสิทธิ์ใช้งาน');
   });
 });

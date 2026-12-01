@@ -5,6 +5,7 @@ import { useTheme } from '@/contexts/ThemeContext';
 import { useSettings } from '@/contexts/SettingsContext';
 import { useScopedPermissions } from '@/hooks/useScopedPermissions';
 import { useSystemUpdateCheck } from '@/hooks/useSystemUpdateCheck';
+import { usePendingResetRequests } from '@/hooks/usePendingResetRequests';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { useConfirmStore } from '@/stores/useConfirmStore';
@@ -12,6 +13,7 @@ import { ssoService } from '@/services/ssoService';
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient';
 import { confirmLogout } from '@/lib/confirmHelpers';
 import { formatThaiDate } from '@/lib/thaiDate';
+import { cleanDisplaySegment, formatOrgDisplay } from '@/lib/positionFormatter';
 import { QUERY_KEYS } from '@/lib/queryClient';
 import { DriveImage } from '@/components/common/DriveImage';
 import { MyProfileModal } from '@/components/profile/MyProfileModal';
@@ -69,6 +71,172 @@ function formatBangkokTime(now: Date): string {
   }
 }
 
+function GiantSwingBackdrop({ isDark }: { isDark: boolean }) {
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none select-none fixed inset-0 z-0 flex items-center justify-center overflow-hidden"
+    >
+      <svg
+        viewBox="0 0 1440 820"
+        preserveAspectRatio="xMidYMid slice"
+        className="w-full h-full max-w-[1680px]"
+        role="presentation"
+      >
+        <defs>
+          <radialGradient id="bmaPastelSun" cx="50%" cy="46%" r="34%">
+            <stop offset="0%" stopColor={isDark ? '#34D399' : '#FFFBEB'} stopOpacity={isDark ? '0.18' : '0.88'} />
+            <stop offset="55%" stopColor={isDark ? '#10B981' : '#FDE68A'} stopOpacity={isDark ? '0.07' : '0.26'} />
+            <stop offset="100%" stopColor={isDark ? '#0D1F1C' : '#E4F6EE'} stopOpacity="0" />
+          </radialGradient>
+          <linearGradient id="giantSwingRed" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor={isDark ? '#E87979' : '#E06D6D'} />
+            <stop offset="100%" stopColor={isDark ? '#C85656' : '#D95F5F'} />
+          </linearGradient>
+          <linearGradient id="giantSwingRedShade" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor={isDark ? '#B94A4A' : '#C94F4F'} />
+            <stop offset="100%" stopColor={isDark ? '#E06D6D' : '#E57A7A'} />
+          </linearGradient>
+          <linearGradient id="pastelHillBack" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor={isDark ? '#173A32' : '#BCE8D5'} stopOpacity={isDark ? '0.75' : '0.85'} />
+            <stop offset="100%" stopColor={isDark ? '#0F2722' : '#D9F3E7'} stopOpacity="0.95" />
+          </linearGradient>
+          <linearGradient id="pastelHillFront" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor={isDark ? '#1D473D' : '#A6DFC6'} stopOpacity={isDark ? '0.7' : '0.78'} />
+            <stop offset="100%" stopColor={isDark ? '#102924' : '#CEEFE0'} stopOpacity="0.96" />
+          </linearGradient>
+        </defs>
+
+        {/* Soft Pastel Sun Halo */}
+        <circle cx="720" cy="340" r="280" fill="url(#bmaPastelSun)" />
+
+        {/* Soft Pastel Clouds */}
+        <g fill={isDark ? '#A7F3D0' : '#FFFFFF'} fillOpacity={isDark ? '0.09' : '0.72'}>
+          <path d="M180 215h148c19 0 34-14 34-31 0-16-13-29-29-31-5-22-25-38-49-38-18 0-34 9-43 23-5-2-11-4-17-4-21 0-38 16-40 36-15 2-26 14-26 28 0 10 9 17 22 17z" />
+          <path d="M1070 198h168c20 0 36-15 36-33 0-17-14-31-31-33-6-24-28-41-54-41-20 0-38 10-48 25-6-3-12-4-19-4-23 0-42 17-44 39-16 2-29 15-29 30 0 10 9 17 21 17z" />
+          <path d="M360 328h104c13 0 23-10 23-21 0-11-9-20-20-21-4-15-17-26-34-26-12 0-24 6-30 16-4-2-8-3-12-3-15 0-27 11-28 25-10 1-18 9-18 19 0 6 6 11 15 11z" />
+          <path d="M980 315h112c14 0 25-10 25-22 0-12-9-21-21-22-4-16-19-28-37-28-14 0-26 7-33 17-4-2-8-3-13-3-16 0-29 12-30 27-11 1-19 10-19 20 0 6 6 11 16 11z" />
+        </g>
+
+        {/* Distant BMA Architectural Silhouette (Wat Suthat Gable & Temple Roofs) */}
+        <g fill={isDark ? '#1A4037' : '#B5E4D0'} fillOpacity={isDark ? '0.68' : '0.78'}>
+          {/* Left temple roof tiers */}
+          <path d="M260 555 L345 485 L430 555 Z" />
+          <path d="M285 520 L345 468 L405 520 Z" />
+          <rect x="305" y="555" width="80" height="55" rx="4" />
+          {/* Right temple spire & roof */}
+          <path d="M1010 560 L1095 492 L1180 560 Z" />
+          <path d="M1038 524 L1095 474 L1152 524 Z" />
+          <rect x="1055" y="560" width="80" height="55" rx="4" />
+          {/* Subtle central skyline behind Giant Swing */}
+          <path d="M470 590 Q590 540 720 558 Q850 540 970 590 L970 640 L470 640 Z" />
+        </g>
+
+        {/* Soft Rolling Mint Park Hills */}
+        <path
+          d="M0 615 Q260 555 540 595 T1080 585 Q1280 565 1440 605 L1440 820 L0 820 Z"
+          fill="url(#pastelHillBack)"
+        />
+        <path
+          d="M0 665 Q360 610 720 645 T1440 640 L1440 820 L0 820 Z"
+          fill="url(#pastelHillFront)"
+        />
+
+        {/* Bangkok Giant Swing (เสาชิงช้า กทม.) — Centered Pastel Coral-Red Landmark */}
+        <g transform="translate(720, 412)">
+          {/* Raised White Stone Plinth / Base Platform */}
+          <rect
+            x="-178"
+            y="188"
+            width="356"
+            height="18"
+            rx="9"
+            fill={isDark ? '#234C42' : '#FFFFFF'}
+            fillOpacity={isDark ? '0.85' : '0.9'}
+          />
+          <rect
+            x="-150"
+            y="174"
+            width="300"
+            height="16"
+            rx="6"
+            fill={isDark ? '#2D5E52' : '#F0FDF4'}
+            fillOpacity="0.92"
+          />
+
+          {/* Side Buttress Pillars (เสาตะเกียบซ้าย-ขวา) */}
+          <path
+            d="M-128 176 L-106 -52 L-92 -52 L-108 176 Z"
+            fill="url(#giantSwingRedShade)"
+            opacity="0.9"
+          />
+          <path
+            d="M128 176 L106 -52 L92 -52 L108 176 Z"
+            fill="url(#giantSwingRedShade)"
+            opacity="0.9"
+          />
+          {/* Small decorative caps on side buttresses */}
+          <ellipse cx="-99" cy="-54" rx="10" ry="5" fill={isDark ? '#F39A9A' : '#E87E7E'} />
+          <ellipse cx="99" cy="-54" rx="10" ry="5" fill={isDark ? '#F39A9A' : '#E87E7E'} />
+
+          {/* Main Left & Right Teak Pillars (เสาหลักคู่ เสาชิงช้า) */}
+          <path
+            d="M-98 176 L-64 -202 L-40 -202 L-66 176 Z"
+            fill="url(#giantSwingRed)"
+          />
+          <path
+            d="M98 176 L64 -202 L40 -202 L66 176 Z"
+            fill="url(#giantSwingRed)"
+          />
+
+          {/* Subtle Highlight Edges on Main Pillars */}
+          <path
+            d="M-90 172 L-59 -198 L-52 -198 L-80 172 Z"
+            fill="#FFFFFF"
+            fillOpacity={isDark ? '0.12' : '0.22'}
+          />
+          <path
+            d="M60 -198 L53 -198 L81 172 L88 172 Z"
+            fill="#FFFFFF"
+            fillOpacity={isDark ? '0.09' : '0.18'}
+          />
+
+          {/* Lower Carved Crossbeam (คานล่าง) */}
+          <rect x="-80" y="-154" width="160" height="16" rx="5" fill="url(#giantSwingRed)" />
+          {/* Decorative lattice bars between upper & lower crossbeams */}
+          <g fill={isDark ? '#F3A6A6' : '#F4B4B4'} fillOpacity="0.65">
+            <rect x="-46" y="-194" width="6" height="40" rx="2" />
+            <rect x="-24" y="-194" width="6" height="40" rx="2" />
+            <rect x="-3" y="-194" width="6" height="40" rx="2" />
+            <rect x="18" y="-194" width="6" height="40" rx="2" />
+            <rect x="40" y="-194" width="6" height="40" rx="2" />
+          </g>
+
+          {/* Upper Carved Crossbeam & Ornate Pediment (กระจังและคานบน) */}
+          <rect x="-88" y="-204" width="176" height="18" rx="6" fill="url(#giantSwingRed)" />
+          {/* Ornate Thai Kra-chang Crest along top beam */}
+          <path
+            d="M-84 -204 L-72 -224 L-58 -204 L-44 -228 L-28 -204 L-12 -234 L0 -244 L12 -234 L28 -204 L44 -228 L58 -204 L72 -224 L84 -204 Z"
+            fill="url(#giantSwingRed)"
+          />
+          {/* Subtle gold accent dot at apex */}
+          <circle cx="0" cy="-222" r="5" fill={isDark ? '#FCD34D' : '#FDE68A'} fillOpacity="0.85" />
+
+          {/* Cross-braces connecting side buttresses to main pillars */}
+          <rect x="-112" y="18" width="38" height="10" rx="4" fill="url(#giantSwingRedShade)" />
+          <rect x="74" y="18" width="38" height="10" rx="4" fill="url(#giantSwingRedShade)" />
+          <rect x="-120" y="96" width="42" height="11" rx="4" fill="url(#giantSwingRedShade)" />
+          <rect x="78" y="96" width="42" height="11" rx="4" fill="url(#giantSwingRedShade)" />
+
+          {/* Stone base collars around pillar feet */}
+          <rect x="-132" y="160" width="76" height="16" rx="4" fill={isDark ? '#356B5E' : '#F8FAFC'} />
+          <rect x="56" y="160" width="76" height="16" rx="4" fill={isDark ? '#356B5E' : '#F8FAFC'} />
+        </g>
+      </svg>
+    </div>
+  );
+}
+
 export default function MainAppPage() {
   const navigate = useNavigate();
   const { user, isSuperAdmin, isAdminOrAbove, scopeLabel } = useScopedPermissions();
@@ -77,20 +245,19 @@ export default function MainAppPage() {
   const { isDark, toggleTheme } = useTheme();
   const showToast = useUiStore((s) => s.showToast);
 
-  const [search, setSearch] = useState('');
-  const [viewMode, setViewMode] = useState<'coverflow' | 'grid'>('coverflow');
   const [focusedIndex, setFocusedIndex] = useState(0);
   const [launchingId, setLaunchingId] = useState<string | null>(null);
   const [myProfileOpen, setMyProfileOpen] = useState(false);
+  const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
   const [ripple, setRipple] = useState<RippleState | null>(null);
   const [now, setNow] = useState(() => new Date());
 
   const railRef = useRef<HTMLDivElement | null>(null);
   const tileRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const avatarMenuRef = useRef<HTMLDivElement | null>(null);
 
   // Preserve System Announcements & Release Notes popup outside AdminShell
-  const { versionInfo, showUpdateModal, openUpdateModal, dismissModal } = useSystemUpdateCheck(settings);
+  const { versionInfo, showUpdateModal, dismissModal } = useSystemUpdateCheck(settings);
 
   useEffect(() => {
     document.title = `MainApp — ${settings.bureau_name || 'Portal SSO'}`;
@@ -101,35 +268,42 @@ export default function MainAppPage() {
     return () => window.clearInterval(timer);
   }, []);
 
+  // Close avatar dropdown on outside click or Escape
+  useEffect(() => {
+    if (!avatarMenuOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (avatarMenuRef.current && !avatarMenuRef.current.contains(e.target as Node)) {
+        setAvatarMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setAvatarMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [avatarMenuOpen]);
+
   const { data: apps = [], isLoading } = useQuery({
     queryKey: QUERY_KEYS.myApps,
     queryFn: () => ssoService.getMyApps(),
   });
 
-  const { data: pendingResetRows = [] } = useQuery({
-    queryKey: QUERY_KEYS.resetRequests('PENDING'),
+  const { count: pendingResetCount } = usePendingResetRequests({
     enabled: Boolean(user && isAdminOrAbove && isSupabaseConfigured),
-    refetchInterval: 60_000,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('credential_reset_requests')
-        .select('id')
-        .eq('status', 'PENDING')
-        .limit(99);
-      if (error) return [];
-      return data ?? [];
-    },
   });
-
-  const pendingResetCount = pendingResetRows.length;
 
   // Built-in "แดชบอร์ดผู้ดูแลระบบ" card strictly for ADMIN / SUPERADMIN (ZERO DOM for USER)
   const tiles = useMemo<MainAppTile[]>(() => {
-    const q = search.trim().toLowerCase();
     const list: MainAppTile[] = [];
 
     if (isAdminOrAbove) {
-      const adminTile: MainAppTile = {
+      list.push({
         kind: 'admin',
         id: '__ADMIN_DASHBOARD__',
         code: 'ADMIN_DASHBOARD',
@@ -138,31 +312,15 @@ export default function MainAppPage() {
           ? 'ศูนย์บริหารจัดการทะเบียนบุคลากร บัญชีผู้ใช้ เว็บแอปย่อย แค็ตตาล็อก API และการตั้งค่าระบบกลางทั้งหมด'
           : `ศูนย์บริหารจัดการทะเบียนบุคลากร บัญชีผู้ใช้ คำขอรีเซ็ตรหัส และสิทธิ์เข้าถึงเว็บแอปย่อย (${scopeLabel})`,
         icon: 'fa-chart-line',
-        accent: '#10B981',
+        accent: '#00744B',
         roleLabel: isSuperAdmin ? 'SUPERADMIN' : 'ADMIN',
         roleColor: isSuperAdmin ? '#BE123C' : '#D97706',
         status: 'ACTIVE',
         pendingCount: pendingResetCount,
-      };
-      if (
-        !q ||
-        `${adminTile.name} ${adminTile.description} admin dashboard ผู้ดูแลระบบ แดชบอร์ด จัดการ`
-          .toLowerCase()
-          .includes(q)
-      ) {
-        list.push(adminTile);
-      }
+      });
     }
 
     for (const app of apps) {
-      if (
-        q &&
-        !`${app.name} ${app.app_code} ${app.description || ''} ${app.role_name_th}`
-          .toLowerCase()
-          .includes(q)
-      ) {
-        continue;
-      }
       list.push({
         kind: 'webapp',
         id: app.webapp_id,
@@ -171,7 +329,7 @@ export default function MainAppPage() {
         description: app.description || 'เว็บแอปพลิเคชันในระบบ Portal SSO',
         icon: app.icon || 'fa-window-maximize',
         iconUrl: sanitizeImageUrl(app.icon_url),
-        accent: app.color || '#10B981',
+        accent: app.color || '#0284C7',
         roleLabel:
           (app.role_code || '').toUpperCase() === 'ADMIN' && app.scope_org_unit_name
             ? `${app.role_name_th} · ${app.scope_org_unit_name}`
@@ -184,7 +342,7 @@ export default function MainAppPage() {
     }
 
     return list;
-  }, [apps, isAdminOrAbove, isSuperAdmin, pendingResetCount, scopeLabel, search]);
+  }, [apps, isAdminOrAbove, isSuperAdmin, pendingResetCount, scopeLabel]);
 
   useEffect(() => {
     if (focusedIndex >= tiles.length) {
@@ -192,25 +350,24 @@ export default function MainAppPage() {
     }
   }, [focusedIndex, tiles.length]);
 
-  const scrollTileIntoCenter = (idx: number) => {
-    if (viewMode !== 'coverflow') return;
+  const focusAndScrollTile = (idx: number) => {
     const node = tileRefs.current[idx];
-    if (node && typeof node.scrollIntoView === 'function') {
-      node.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    if (node) {
+      if (typeof node.focus === 'function') {
+        node.focus({ preventScroll: true });
+      }
+      if (typeof node.scrollIntoView === 'function') {
+        node.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      }
     }
-  };
-
-  const stepFocus = (delta: number) => {
-    if (tiles.length === 0) return;
-    const nextIdx = (focusedIndex + delta + tiles.length) % tiles.length;
-    setFocusedIndex(nextIdx);
-    scrollTileIntoCenter(nextIdx);
   };
 
   const handleActivateTile = async (
     tile: MainAppTile,
     clickEvent?: React.MouseEvent<HTMLButtonElement>
   ) => {
+    if (launchingId) return;
+
     if (clickEvent) {
       const rect = clickEvent.currentTarget.getBoundingClientRect();
       setRipple({
@@ -243,38 +400,32 @@ export default function MainAppPage() {
     }
   };
 
-  // Smart TV D-Pad Keyboard Navigation
+  // Keyboard Navigation (ArrowLeft / ArrowRight / Home / Enter)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (myProfileOpen || showUpdateModal || useConfirmStore.getState().current) return;
+      if (myProfileOpen || showUpdateModal || avatarMenuOpen || useConfirmStore.getState().current) {
+        return;
+      }
       const activeTag = (document.activeElement?.tagName || '').toLowerCase();
       if (activeTag === 'input' || activeTag === 'textarea' || activeTag === 'select') {
-        if (e.key === 'Escape') (document.activeElement as HTMLElement)?.blur();
         return;
       }
-
-      if (e.key === '/') {
-        e.preventDefault();
-        searchInputRef.current?.focus();
-        return;
-      }
-
       if (tiles.length === 0) return;
 
       if (e.key === 'ArrowRight') {
         e.preventDefault();
         const nextIdx = (focusedIndex + 1) % tiles.length;
         setFocusedIndex(nextIdx);
-        scrollTileIntoCenter(nextIdx);
+        focusAndScrollTile(nextIdx);
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         const nextIdx = (focusedIndex - 1 + tiles.length) % tiles.length;
         setFocusedIndex(nextIdx);
-        scrollTileIntoCenter(nextIdx);
+        focusAndScrollTile(nextIdx);
       } else if (e.key === 'Home') {
         e.preventDefault();
         setFocusedIndex(0);
-        scrollTileIntoCenter(0);
+        focusAndScrollTile(0);
       } else if (e.key === 'Enter' && activeTag !== 'button') {
         e.preventDefault();
         const currentTile = tiles[focusedIndex];
@@ -284,24 +435,10 @@ export default function MainAppPage() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [tiles, focusedIndex, viewMode, myProfileOpen, showUpdateModal]);
-
-  const handleCardPointerMove = (e: React.MouseEvent<HTMLButtonElement>) => {
-    const el = e.currentTarget;
-    const rect = el.getBoundingClientRect();
-    const px = (e.clientX - rect.left) / rect.width - 0.5;
-    const py = (e.clientY - rect.top) / rect.height - 0.5;
-    el.style.setProperty('--rx', `${(-py * 10).toFixed(2)}deg`);
-    el.style.setProperty('--ry', `${(px * 10).toFixed(2)}deg`);
-  };
-
-  const handleCardPointerLeave = (e: React.MouseEvent<HTMLButtonElement>) => {
-    const el = e.currentTarget;
-    el.style.setProperty('--rx', '0deg');
-    el.style.setProperty('--ry', '0deg');
-  };
+  }, [tiles, focusedIndex, launchingId, myProfileOpen, showUpdateModal, avatarMenuOpen]);
 
   const handleLogout = async () => {
+    setAvatarMenuOpen(false);
     const ok = await confirmLogout({
       fullName: user?.full_name,
       username: user?.username,
@@ -316,158 +453,228 @@ export default function MainAppPage() {
   };
 
   const timeStr = formatBangkokTime(now);
-  const logoUrl = sanitizeImageUrl(settings.logo_url);
+  const thaiDateStr = formatThaiDate(now, 'short');
   const avatarUrl = sanitizeImageUrl(user?.photo_path);
-  const initials = (user?.full_name || user?.username || 'U').trim().slice(0, 2);
-  const greetingName = (user?.full_name || user?.username || 'ผู้ใช้งาน').trim();
+  const displayName = (user?.full_name || user?.username || 'ผู้ใช้งาน').trim();
+  const initials = displayName.slice(0, 2);
+  const positionText = cleanDisplaySegment(user?.position_display);
+  const orgText =
+    formatOrgDisplay({
+      officeName: user?.office_name,
+      departmentName: user?.department_name,
+    }).full || cleanDisplaySegment(user?.bureau_name);
   const activeTile = tiles[focusedIndex] ?? tiles[0] ?? null;
 
   return (
-    <div className="mainapp-stage-canvas min-h-screen flex flex-col relative overflow-x-hidden select-none">
-      {/* Ambient Bokeh + Vertical Digital Pulse Matrix */}
-      <div aria-hidden="true" className="mainapp-bokeh-layer pointer-events-none fixed inset-0 z-0" />
+    <div className="mainapp-pastel-canvas min-h-dvh flex flex-col justify-between relative overflow-hidden select-none">
+      {/* Centered Bangkok Giant Swing (เสาชิงช้า กทม.) Pastel Illustration Backdrop */}
+      <GiantSwingBackdrop isDark={isDark} />
 
-      {/* Top Glass HUD Header (Reference Image 3) */}
-      <header className="mainapp-top-hud sticky top-0 z-30">
-        <div className="max-w-[1480px] mx-auto px-4 sm:px-7 py-3 flex items-center justify-between gap-3">
-          {/* Left: Glowing BMA / Organization Emblem + Portal Title */}
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-12 h-12 rounded-full bg-white/10 p-1.5 border-2 border-emerald-300/60 shadow-[0_0_22px_rgba(16,185,129,0.55)] flex items-center justify-center shrink-0 overflow-hidden">
-              {logoUrl ? (
-                <DriveImage
-                  src={logoUrl}
-                  alt={settings.organization_name || 'Logo'}
-                  category="logo"
-                  className="w-full h-full object-contain rounded-full"
-                  fallback={<i className="fa-solid fa-shield-halved text-[#F6DE51] text-xl" />}
-                />
-              ) : (
-                <i className="fa-solid fa-shield-halved text-[#F6DE51] text-xl" />
+      {/* Top Floating Pills Header */}
+      <header className="relative z-30 w-full px-4 sm:px-8 pt-5 sm:pt-7 flex items-start justify-between gap-3">
+        {/* Top-Left Floating Pill: เวลา | ชื่อบัญชีผู้ใช้ | ตำแหน่ง | สังกัด */}
+        <div className="bg-white/80 dark:bg-slate-900/75 backdrop-blur-md rounded-3xl lg:rounded-full border border-white/90 dark:border-emerald-800/60 shadow-sm px-4 sm:px-5 py-2.5 flex flex-wrap lg:flex-nowrap items-center gap-x-3 gap-y-1 max-w-[calc(100%-6.75rem)] sm:max-w-[80%] min-w-0">
+          {timeStr && (
+            <div className="flex items-baseline gap-1.5 shrink-0">
+              <span className="font-mono font-black text-lg sm:text-xl text-slate-800 dark:text-white leading-none tracking-tight">
+                {timeStr}
+              </span>
+              {thaiDateStr && (
+                <span className="text-xs font-semibold text-slate-500 dark:text-emerald-200/80 hidden sm:inline">
+                  {thaiDateStr}
+                </span>
               )}
             </div>
-            <div className="min-w-0">
-              <h1 className="text-base sm:text-xl font-black text-white tracking-tight truncate leading-tight">
-                {settings.organization_name || 'กรุงเทพมหานคร (BMA)'}
-              </h1>
-              <p className="text-[11px] sm:text-xs font-bold tracking-wider uppercase text-emerald-200/85 truncate">
-                {settings.bureau_name || 'WEB-APP PORTAL'}
-              </p>
-            </div>
-          </div>
+          )}
 
-          {/* Right: Greeting + Avatar + Crisp Digital Clock + Glowing Search Button */}
-          <div className="flex items-center gap-3 sm:gap-4 shrink-0">
+          <span className="h-4 w-px bg-slate-300/80 dark:bg-emerald-700/70 hidden sm:inline-block shrink-0" />
+
+          <div className="flex flex-wrap lg:flex-nowrap items-center gap-x-2.5 gap-y-0.5 text-xs sm:text-[13px] min-w-0">
+            <span className="font-extrabold text-[#005C3B] dark:text-emerald-300 truncate max-w-[200px] sm:max-w-[240px]">
+              {displayName}
+            </span>
+            {positionText && (
+              <>
+                <span className="text-slate-300 dark:text-slate-600 hidden sm:inline">|</span>
+                <span className="font-semibold text-slate-600 dark:text-slate-200 truncate max-w-[200px] hidden sm:inline">
+                  {positionText}
+                </span>
+              </>
+            )}
+            {orgText && (
+              <>
+                <span className="text-slate-300 dark:text-slate-600 hidden md:inline">|</span>
+                <span className="font-medium text-slate-500 dark:text-emerald-200/75 truncate max-w-[260px] hidden md:inline">
+                  {orgText}
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Top-Right Pills: Theme Toggle + Avatar Dropdown Button */}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={isDark ? 'สลับเป็นโหมดสว่าง' : 'สลับเป็นโหมดถนอมสายตา'}
+            title={isDark ? 'สลับเป็นโหมดสว่าง' : 'สลับเป็นโหมดถนอมสายตา'}
+            className="w-11 h-11 rounded-full bg-white/80 dark:bg-slate-900/75 hover:bg-white dark:hover:bg-slate-800/90 backdrop-blur-md border border-white/90 dark:border-emerald-800/60 shadow-sm text-amber-500 dark:text-amber-300 flex items-center justify-center transition"
+          >
+            <i className={`fa-solid ${isDark ? 'fa-sun' : 'fa-moon'} text-sm`} />
+          </button>
+
+          <div ref={avatarMenuRef} className="relative">
             <button
               type="button"
-              onClick={() => setMyProfileOpen(true)}
-              aria-label="เปิดโปรไฟล์ของฉัน"
-              className="flex items-center gap-2.5 px-2 py-1 rounded-full hover:bg-white/10 transition text-right"
+              onClick={() => setAvatarMenuOpen((open) => !open)}
+              aria-haspopup="menu"
+              aria-expanded={avatarMenuOpen}
+              aria-label="เมนูบัญชีผู้ใช้"
+              className="h-11 pl-1.5 pr-3 rounded-full bg-white/80 dark:bg-slate-900/75 hover:bg-white dark:hover:bg-slate-800/90 backdrop-blur-md border border-white/90 dark:border-emerald-800/60 shadow-sm flex items-center gap-2 transition"
             >
-              <div className="hidden md:block min-w-0">
-                <p className="text-sm font-extrabold text-white leading-tight truncate max-w-[200px]">
-                  สวัสดี, {greetingName}
-                </p>
-                <p className="text-[11px] font-mono text-emerald-200/80 truncate">
-                  ({user?.username || user?.role || 'USER'})
-                </p>
-              </div>
               {avatarUrl ? (
                 <DriveImage
                   src={avatarUrl}
-                  alt={greetingName}
+                  alt={displayName}
                   category="image"
-                  className="w-10 h-10 rounded-full object-cover border-2 border-emerald-300/75 shadow-md shrink-0 bg-white"
+                  className="w-8 h-8 rounded-full object-cover border border-emerald-400/60 bg-white shrink-0"
                   fallback={
-                    <span className="w-10 h-10 rounded-full bg-gradient-to-br from-emerald-500 to-teal-700 text-white font-extrabold text-xs flex items-center justify-center border-2 border-emerald-300/75 shrink-0">
+                    <span className="w-8 h-8 rounded-full bg-gradient-to-br from-[#00744B] to-[#00A368] text-white font-extrabold text-xs flex items-center justify-center shrink-0">
                       {initials}
                     </span>
                   }
                 />
               ) : (
-                <span className="w-10 h-10 rounded-full bg-gradient-to-br from-emerald-500 to-teal-700 text-white font-extrabold text-xs flex items-center justify-center border-2 border-emerald-300/75 shrink-0">
+                <span className="w-8 h-8 rounded-full bg-gradient-to-br from-[#00744B] to-[#00A368] text-white font-extrabold text-xs flex items-center justify-center shrink-0">
                   {initials}
                 </span>
               )}
+              <i
+                className={`fa-solid fa-chevron-down text-[10px] text-slate-500 dark:text-emerald-200 transition-transform ${
+                  avatarMenuOpen ? 'rotate-180' : ''
+                }`}
+              />
             </button>
 
-            {timeStr && (
-              <div className="hidden sm:flex items-baseline gap-1 font-mono font-black text-2xl lg:text-3xl text-white tracking-tight drop-shadow">
-                <span>{timeStr}</span>
-                <span className="text-base lg:text-lg font-extrabold text-emerald-200">น.</span>
+            {avatarMenuOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 mt-2 w-60 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/80 dark:border-emerald-800/70 shadow-xl py-2 z-50"
+              >
+                <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800">
+                  <p className="text-xs font-extrabold text-slate-800 dark:text-white truncate">
+                    {displayName}
+                  </p>
+                  {positionText && (
+                    <p className="text-[11px] font-semibold text-[#00744B] dark:text-emerald-400 truncate mt-0.5">
+                      {positionText}
+                    </p>
+                  )}
+                  {orgText && (
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {orgText}
+                    </p>
+                  )}
+                </div>
+
+                <div className="p-1.5 space-y-0.5">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setAvatarMenuOpen(false);
+                      setMyProfileOpen(true);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 hover:text-[#00744B] dark:hover:text-emerald-300 flex items-center gap-2.5 transition"
+                  >
+                    <i className="fa-solid fa-id-card w-4 text-center text-[#00744B] dark:text-emerald-400" />
+                    <span>โปรไฟล์ของฉัน</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => void handleLogout()}
+                    className="w-full px-3 py-2 rounded-xl text-left text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-2.5 transition"
+                  >
+                    <i className="fa-solid fa-right-from-bracket w-4 text-center" />
+                    <span>ออกจากระบบ</span>
+                  </button>
+                </div>
               </div>
             )}
-
-            <button
-              type="button"
-              onClick={() => searchInputRef.current?.focus()}
-              aria-label="ค้นหาแอปพลิเคชัน"
-              title="ค้นหาแอปพลิเคชัน (กด /)"
-              className="mainapp-search-btn-glow w-11 h-11 rounded-2xl text-white flex items-center justify-center transition"
-            >
-              <i className="fa-solid fa-magnifying-glass text-base" />
-            </button>
           </div>
         </div>
       </header>
 
-      {/* Center Stage: Smart TV Cover-Flow Showcase / Grid Mode */}
-      <main className="relative z-10 flex-1 flex flex-col justify-center max-w-[1480px] w-full mx-auto px-4 sm:px-7 py-6 pb-28">
+      {/* Bottom-Aligned App Icon Dock (จัดชิดขอบล่าง) — Center left open for Giant Swing Artwork */}
+      <main className="relative z-20 w-full max-w-[1440px] mx-auto px-4 sm:px-8 pb-6 sm:pb-8 mt-auto">
         {isLoading ? (
-          <div className="flex items-center justify-center gap-6 py-10 overflow-hidden">
-            {[1, 2, 3, 4].map((i) => (
-              <div
-                key={i}
-                className="w-48 h-48 sm:w-56 sm:h-56 rounded-[28px] bg-white/10 border border-white/15 animate-pulse shrink-0"
-              />
-            ))}
+          <div className="space-y-3">
+            <div className="h-7 w-48 rounded-full bg-white/60 dark:bg-slate-800/60 animate-pulse" />
+            <div className="flex items-center gap-4 sm:gap-5 overflow-hidden py-2">
+              {[1, 2, 3, 4].map((i) => (
+                <div
+                  key={i}
+                  className="w-44 sm:w-52 h-24 sm:h-28 rounded-3xl bg-white/65 dark:bg-slate-800/60 border border-white/80 animate-pulse shrink-0"
+                />
+              ))}
+            </div>
           </div>
         ) : tiles.length === 0 ? (
-          <div className="max-w-md mx-auto rounded-3xl bg-white/10 backdrop-blur-xl border border-emerald-300/25 p-10 text-center space-y-3">
-            <div className="w-16 h-16 rounded-2xl bg-emerald-500/20 border border-emerald-300/35 mx-auto flex items-center justify-center text-emerald-200 text-2xl">
-              <i className="fa-solid fa-box-open" />
+          <div className="max-w-md rounded-3xl bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border border-white/90 dark:border-emerald-800/60 p-6 shadow-sm space-y-2">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-emerald-100 dark:bg-emerald-950/70 text-[#00744B] dark:text-emerald-300 flex items-center justify-center text-lg shrink-0">
+                <i className="fa-solid fa-box-open" />
+              </div>
+              <div>
+                <h2 className="font-extrabold text-sm text-slate-800 dark:text-white">
+                  ยังไม่มีเว็บแอปย่อยที่ได้รับอนุญาต
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  กรุณาติดต่อผู้ดูแลระบบประจำสังกัดเพื่อขอเปิดสิทธิ์เข้าใช้งาน
+                </p>
+              </div>
             </div>
-            <h2 className="font-extrabold text-base text-white">
-              {search.trim()
-                ? `ไม่พบแอปพลิเคชันที่ตรงกับ "${search.trim()}"`
-                : 'ยังไม่มีเว็บแอปย่อยที่ได้รับอนุญาต'}
-            </h2>
-            <p className="text-xs text-emerald-100/80">
-              {search.trim()
-                ? 'ลองล้างคำค้นหาเพื่อดูแอปพลิเคชันทั้งหมดที่พร้อมใช้งาน'
-                : 'กรุณาติดต่อผู้ดูแลระบบประจำสังกัดเพื่อขอเปิดสิทธิ์เข้าใช้งาน'}
-            </p>
-            {search.trim() && (
-              <button
-                type="button"
-                onClick={() => setSearch('')}
-                className="px-4 py-2 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs transition"
-              >
-                ล้างคำค้นหา
-              </button>
-            )}
           </div>
         ) : (
-          <div className="space-y-6">
-            {/* Cover-Flow Rail OR Grid Mode */}
+          <div className="space-y-2.5">
+            {/* Focused App Title + Role Badge sitting directly above the icon row */}
+            {activeTile && (
+              <div className="flex flex-wrap items-center gap-2.5 px-1">
+                <h2 className="text-xl sm:text-2xl font-black text-slate-800 dark:text-white tracking-tight drop-shadow-[0_1px_2px_rgba(255,255,255,0.65)] dark:drop-shadow-none">
+                  {activeTile.name}
+                </h2>
+                <span
+                  className="px-3 py-0.5 rounded-full text-[11px] font-extrabold text-white shadow-xs"
+                  style={{ backgroundColor: activeTile.roleColor }}
+                >
+                  {activeTile.roleLabel}
+                </span>
+                {activeTile.kind === 'admin' && activeTile.pendingCount > 0 && (
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-rose-500 text-white shadow-xs">
+                    คำขอรีเซ็ต {activeTile.pendingCount} รายการ
+                  </span>
+                )}
+                {activeTile.kind === 'webapp' && activeTile.expiresAt && (
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100/90 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                    <i className="fa-regular fa-clock mr-1" />
+                    ถึง {formatThaiDate(activeTile.expiresAt, 'short')}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {/* Horizontal Row of Large Rounded-3xl Vibrant App Icon Cards */}
             <div
               ref={railRef}
-              className={
-                viewMode === 'coverflow'
-                  ? 'mainapp-rail flex items-center justify-start sm:justify-safe-center gap-5 sm:gap-7 overflow-x-auto snap-x snap-mandatory py-10 px-6 sm:px-10'
-                  : 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-5 sm:gap-6 py-4'
-              }
-              style={
-                viewMode === 'coverflow' && tiles.length <= 5
-                  ? { justifyContent: 'center' }
-                  : undefined
-              }
+              className="mainapp-rail flex items-center gap-4 sm:gap-5 overflow-x-auto snap-x snap-mandatory py-2 px-1"
             >
               {tiles.map((tile, idx) => {
                 const isFocused = idx === focusedIndex;
                 const isLaunching = launchingId === tile.id;
                 const isMaint = tile.status === 'MAINTENANCE';
-                const offset = idx - focusedIndex;
-                const cfRot = viewMode === 'coverflow' ? (offset < 0 ? '4deg' : offset > 0 ? '-4deg' : '0deg') : '0deg';
 
                 return (
                   <button
@@ -479,273 +686,80 @@ export default function MainAppPage() {
                     data-tile-id={tile.id}
                     onMouseEnter={() => setFocusedIndex(idx)}
                     onFocus={() => setFocusedIndex(idx)}
-                    onMouseMove={handleCardPointerMove}
-                    onMouseLeave={handleCardPointerLeave}
                     onClick={(e) => void handleActivateTile(tile, e)}
                     disabled={isLaunching}
-                    style={{ '--cf-rot': cfRot } as React.CSSProperties}
-                    className={`mainapp-card snap-center flex flex-col items-center justify-between text-center p-5 sm:p-6 focus:outline-none ${
-                      viewMode === 'coverflow'
-                        ? 'w-[200px] h-[215px] sm:w-[228px] sm:h-[242px] shrink-0'
-                        : 'aspect-square w-full'
-                    } ${isFocused ? 'is-focused' : viewMode === 'coverflow' ? 'is-receded' : ''} ${
-                      isMaint ? 'opacity-70' : ''
-                    }`}
+                    style={{
+                      background: tile.iconUrl
+                        ? undefined
+                        : `linear-gradient(135deg, ${tile.accent} 0%, ${tile.accent}DD 100%)`,
+                    }}
+                    className={`mainapp-tile-card snap-start w-44 sm:w-52 h-24 sm:h-28 rounded-3xl shrink-0 px-4 py-3 flex items-center justify-center gap-3 text-left focus:outline-none border-2 ${
+                      tile.iconUrl
+                        ? 'bg-white/95 dark:bg-slate-900/90 text-slate-800 dark:text-white'
+                        : 'text-white'
+                    } ${
+                      isFocused
+                        ? 'is-focused border-white dark:border-emerald-300'
+                        : 'border-white/60 dark:border-white/15 opacity-95'
+                    } ${isMaint ? 'opacity-65 grayscale-[25%]' : ''}`}
                   >
                     {/* Click Ripple */}
                     {ripple && ripple.tileId === tile.id && (
                       <span
                         key={ripple.key}
+                        onAnimationEnd={() => setRipple(null)}
                         className="mainapp-click-ripple"
                         style={{ left: ripple.x, top: ripple.y }}
                       />
                     )}
 
-                    {/* Top Right Status / Pending Pill */}
-                    <div className="w-full flex items-center justify-end min-h-[20px]">
-                      {tile.kind === 'admin' && tile.pendingCount > 0 ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white shadow">
-                          รออนุมัติ {tile.pendingCount}
-                        </span>
-                      ) : isMaint ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-400 text-slate-950">
-                          ปิดปรับปรุง
-                        </span>
-                      ) : null}
-                    </div>
+                    {/* Top-Right Status / Pending Pill */}
+                    {tile.kind === 'admin' && tile.pendingCount > 0 ? (
+                      <span className="absolute top-2 right-2.5 min-w-[20px] h-5 px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center shadow">
+                        {tile.pendingCount > 99 ? '99+' : tile.pendingCount}
+                      </span>
+                    ) : isMaint ? (
+                      <span className="absolute top-2 right-2.5 px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-300 text-slate-950 shadow-xs">
+                        ปิดปรับปรุง
+                      </span>
+                    ) : null}
 
-                    {/* Center 3D Glowing Emblem / Uploaded App Icon */}
+                    {/* Icon / Uploaded App Logo */}
                     <div
-                      className="w-20 h-20 sm:w-24 sm:h-24 rounded-[22px] flex items-center justify-center shadow-[0_14px_30px_rgba(0,0,0,0.45)] border border-white/30 overflow-hidden shrink-0"
-                      style={{
-                        background: tile.iconUrl
-                          ? 'rgba(255,255,255,0.12)'
-                          : `linear-gradient(145deg, ${tile.accent}, #022C1D)`,
-                      }}
+                      className={`w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center shrink-0 overflow-hidden ${
+                        tile.iconUrl
+                          ? 'bg-slate-100/80 dark:bg-slate-800/80'
+                          : 'bg-white/20 backdrop-blur-xs border border-white/30'
+                      }`}
                     >
                       {isLaunching ? (
-                        <i className="fa-solid fa-spinner fa-spin text-3xl text-emerald-200" />
+                        <i className="fa-solid fa-spinner fa-spin text-2xl" />
                       ) : tile.iconUrl ? (
                         <DriveImage
                           src={tile.iconUrl}
                           alt={tile.name}
                           category="image"
                           className="w-full h-full object-cover"
-                          fallback={<i className={`fa-solid ${tile.icon} text-4xl text-white drop-shadow`} />}
+                          fallback={<i className={`fa-solid ${tile.icon} text-2xl text-[#00744B]`} />}
                         />
                       ) : (
-                        <i className={`fa-solid ${tile.icon} text-4xl sm:text-[42px] text-white drop-shadow-[0_4px_12px_rgba(0,0,0,0.4)]`} />
+                        <i className={`fa-solid ${tile.icon} text-2xl sm:text-3xl text-white drop-shadow-xs`} />
                       )}
                     </div>
 
-                    {/* Bottom Centered Bold Thai App Name */}
-                    <div className="w-full pt-2 space-y-0.5">
-                      <h2 className="font-extrabold text-sm sm:text-[15px] text-white leading-snug line-clamp-2 drop-shadow-sm">
+                    {/* Concise Tile Label */}
+                    <div className="min-w-0 flex-1">
+                      <span className="block font-extrabold text-sm sm:text-[15px] leading-snug line-clamp-2">
                         {tile.name}
-                      </h2>
+                      </span>
                     </div>
                   </button>
                 );
               })}
             </div>
-
-            {/* Active Caption Strip below cards */}
-            {activeTile && (
-              <div className="max-w-2xl mx-auto px-5 py-3.5 rounded-2xl bg-black/25 backdrop-blur-md border border-emerald-300/20 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                    <span className="font-black text-sm text-white truncate">{activeTile.name}</span>
-                    <span
-                      className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold text-white"
-                      style={{ backgroundColor: activeTile.roleColor }}
-                    >
-                      {activeTile.roleLabel}
-                    </span>
-                    {activeTile.kind === 'webapp' && activeTile.expiresAt && (
-                      <span className="text-[10px] font-bold text-amber-200">
-                        <i className="fa-regular fa-clock mr-1" />
-                        ถึง {formatThaiDate(activeTile.expiresAt, 'short')}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-emerald-100/80 line-clamp-1">{activeTile.description}</p>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={launchingId === activeTile.id || activeTile.status === 'MAINTENANCE'}
-                  onClick={() => void handleActivateTile(activeTile)}
-                  className="px-5 py-2 rounded-full bg-[#F6DE51] hover:bg-amber-300 text-slate-950 font-black text-xs shadow-lg transition inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50"
-                >
-                  {activeTile.kind === 'admin' ? (
-                    <>
-                      <i className="fa-solid fa-gauge-high" />
-                      <span>เข้าสู่ระบบผู้ดูแล</span>
-                    </>
-                  ) : (
-                    <>
-                      <i className="fa-solid fa-play" />
-                      <span>เปิดใช้งาน</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            )}
           </div>
         )}
       </main>
-
-      {/* Bottom Floating Glass Pill Dock (Reference Image 3) */}
-      <nav
-        aria-label="แถบควบคุม MainApp"
-        className="fixed bottom-4 inset-x-0 z-30 flex justify-center px-3 pointer-events-none"
-      >
-        <div className="mainapp-bottom-dock pointer-events-auto rounded-full px-3 sm:px-5 py-2 flex items-center gap-2 sm:gap-3.5 max-w-full overflow-x-auto">
-          {/* Left: TV Navigation Controls (Prev / Home / Next) */}
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => stepFocus(-1)}
-              title="ก่อนหน้า (←)"
-              aria-label="แอปก่อนหน้า"
-              className="w-8 h-8 rounded-full hover:bg-white/15 text-emerald-100 flex items-center justify-center transition"
-            >
-              <i className="fa-solid fa-caret-left text-base" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setFocusedIndex(0);
-                scrollTileIntoCenter(0);
-              }}
-              title="กลับการ์ดแรก (Home)"
-              aria-label="กลับการ์ดแรก"
-              className="w-8 h-8 rounded-full hover:bg-white/15 text-emerald-200 flex items-center justify-center transition"
-            >
-              <i className="fa-solid fa-circle text-[9px]" />
-            </button>
-            <button
-              type="button"
-              onClick={() => stepFocus(1)}
-              title="ถัดไป (→)"
-              aria-label="แอปถัดไป"
-              className="w-8 h-8 rounded-full hover:bg-white/15 text-emerald-100 flex items-center justify-center transition"
-            >
-              <i className="fa-solid fa-caret-right text-base" />
-            </button>
-          </div>
-
-          {/* Center: Glowing Pill Search Box */}
-          <div className="mainapp-dock-search rounded-full px-3.5 py-1.5 flex items-center gap-2 w-40 sm:w-56 md:w-64 shrink-0">
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="ค้นหา (Search)..."
-              className="bg-transparent text-xs text-white placeholder:text-emerald-200/70 focus:outline-none w-full"
-            />
-            {search ? (
-              <button
-                type="button"
-                onClick={() => setSearch('')}
-                aria-label="ล้างคำค้นหา"
-                className="text-emerald-200 hover:text-white"
-              >
-                <i className="fa-solid fa-xmark text-xs" />
-              </button>
-            ) : (
-              <i className="fa-solid fa-magnifying-glass text-xs text-emerald-300" />
-            )}
-          </div>
-
-          {/* Mode Toggle + Profile/KP7 Shortcut */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setViewMode((m) => (m === 'coverflow' ? 'grid' : 'coverflow'))}
-              title={viewMode === 'coverflow' ? 'สลับเป็นมุมมองตาราง (Grid)' : 'สลับเป็นมุมมอง Cover-Flow'}
-              aria-label="สลับมุมมองแอป"
-              className={`w-9 h-9 rounded-xl border flex items-center justify-center transition ${
-                viewMode === 'grid'
-                  ? 'bg-emerald-500/35 border-emerald-300/70 text-white'
-                  : 'bg-white/10 border-white/15 text-emerald-100 hover:bg-white/20'
-              }`}
-            >
-              <i className={`fa-solid ${viewMode === 'coverflow' ? 'fa-table-cells-large' : 'fa-film'} text-xs`} />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setMyProfileOpen(true)}
-              title="โปรไฟล์ของฉัน & พิมพ์ ก.พ. ๗"
-              aria-label="โปรไฟล์ของฉันและพิมพ์ ก.พ. ๗"
-              className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-[#F6DE51] flex items-center justify-center transition"
-            >
-              <i className="fa-solid fa-id-card text-xs" />
-            </button>
-          </div>
-
-          {/* Right: Dock Clock + Theme + Announcements + Admin Bell + Branded Logout */}
-          <div className="flex items-center gap-1.5 pl-1 border-l border-emerald-300/20 shrink-0">
-            {timeStr && (
-              <span className="hidden md:inline font-mono font-bold text-xs text-emerald-100 px-1.5">
-                {timeStr}
-              </span>
-            )}
-
-            <button
-              type="button"
-              onClick={toggleTheme}
-              title={isDark ? 'สลับเป็นโหมดสว่าง' : 'สลับเป็นโหมดถนอมสายตา'}
-              aria-label="สลับธีมสี"
-              className="w-8 h-8 rounded-full hover:bg-white/15 text-amber-200 flex items-center justify-center transition"
-            >
-              <i className={`fa-solid ${isDark ? 'fa-sun' : 'fa-moon'} text-xs`} />
-            </button>
-
-            <button
-              type="button"
-              onClick={openUpdateModal}
-              title="ประกาศระบบและบันทึกอัปเดต"
-              aria-label="ประกาศระบบ"
-              className="w-8 h-8 rounded-full hover:bg-white/15 text-emerald-200 flex items-center justify-center transition relative"
-            >
-              <i className="fa-solid fa-bullhorn text-xs" />
-              {settings.announcement_enabled && (
-                <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-amber-400" />
-              )}
-            </button>
-
-            {isAdminOrAbove && (
-              <button
-                type="button"
-                onClick={() => navigate('/admin/reset-requests')}
-                title="คำขอรีเซ็ตรหัสเข้าใช้รออนุมัติ"
-                aria-label="แจ้งเตือนคำขอรีเซ็ตรหัส"
-                className="w-8 h-8 rounded-full hover:bg-white/15 text-amber-300 flex items-center justify-center transition relative"
-              >
-                <i className="fa-solid fa-bell text-xs" />
-                {pendingResetCount > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center">
-                    {pendingResetCount > 9 ? '9+' : pendingResetCount}
-                  </span>
-                )}
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => void handleLogout()}
-              title="ออกจากระบบ"
-              aria-label="ออกจากระบบ"
-              className="w-8 h-8 rounded-full bg-rose-500/20 hover:bg-rose-500/40 border border-rose-300/35 text-rose-200 flex items-center justify-center transition"
-            >
-              <i className="fa-solid fa-right-from-bracket text-xs" />
-            </button>
-          </div>
-        </div>
-      </nav>
 
       {/* Modals preserved outside AdminShell */}
       <MyProfileModal open={myProfileOpen} onClose={() => setMyProfileOpen(false)} />

@@ -79,62 +79,44 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ success: false, message: 'เว็บแอปย่อยไม่พร้อมใช้งาน' }, 404);
     }
 
-    let rolePayload: AppPermissionPayload | null = null;
-    if (actor.role === 'SUPERADMIN') {
-      const { data: topRole } = await admin
-        .from('webapp_roles')
-        .select('role_code, role_name_th, hierarchy_level')
-        .eq('webapp_id', app.id)
-        .eq('is_active', true)
-        .order('is_app_admin', { ascending: false })
-        .order('hierarchy_level', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      rolePayload = {
-        role_code: topRole?.role_code || 'SUPERADMIN',
-        role_name_th: topRole?.role_name_th || 'SuperAdmin',
-        hierarchy_level: topRole?.hierarchy_level ?? 90,
-        admin_scope: null,
-      };
-    } else {
-      const { data: perm } = await admin
-        .from('user_app_permissions')
-        .select(
-          'is_allowed, expires_at, scope_level_no, org_unit_id, webapp_roles(role_code, role_name_th, hierarchy_level, is_active)'
-        )
-        .eq('user_id', actor.id)
-        .eq('webapp_id', app.id)
-        .maybeSingle();
+    // Default-Deny for all accounts (including SUPERADMIN): explicit user_app_permissions row required
+    const { data: perm } = await admin
+      .from('user_app_permissions')
+      .select(
+        'is_allowed, expires_at, scope_level_no, org_unit_id, webapp_roles(role_code, role_name_th, hierarchy_level, is_active)'
+      )
+      .eq('user_id', actor.id)
+      .eq('webapp_id', app.id)
+      .maybeSingle();
 
-      const rawWr = perm?.webapp_roles as WebappRoleRow | WebappRoleRow[] | null | undefined;
-      const wr = Array.isArray(rawWr) ? rawWr[0] ?? null : rawWr ?? null;
-      const expired = perm?.expires_at ? new Date(perm.expires_at).getTime() <= Date.now() : false;
-      if (!perm?.is_allowed || expired || !wr?.is_active) {
-        return jsonResponse(
-          {
-            success: false,
-            code: 'NO_APP_ACCESS',
-            message: 'คุณไม่มีสิทธิ์เข้าใช้งานเว็บแอปย่อยนี้',
-          },
-          403
-        );
-      }
-
-      const appAdminScope = await resolvePerAppAdminScope(
-        admin,
-        wr.role_code,
-        perm.scope_level_no as number | null,
-        perm.org_unit_id as string | null,
-        actor.admin_scope
+    const rawWr = perm?.webapp_roles as WebappRoleRow | WebappRoleRow[] | null | undefined;
+    const wr = Array.isArray(rawWr) ? rawWr[0] ?? null : rawWr ?? null;
+    const expired = perm?.expires_at ? new Date(perm.expires_at).getTime() <= Date.now() : false;
+    if (!perm?.is_allowed || expired || !wr?.is_active) {
+      return jsonResponse(
+        {
+          success: false,
+          code: 'NO_APP_ACCESS',
+          message: 'คุณไม่มีสิทธิ์เข้าใช้งานเว็บแอปย่อยนี้',
+        },
+        403
       );
-
-      rolePayload = {
-        role_code: wr.role_code,
-        role_name_th: wr.role_name_th,
-        hierarchy_level: wr.hierarchy_level,
-        admin_scope: appAdminScope,
-      };
     }
+
+    const appAdminScope = await resolvePerAppAdminScope(
+      admin,
+      wr.role_code,
+      perm.scope_level_no as number | null,
+      perm.org_unit_id as string | null,
+      actor.admin_scope
+    );
+
+    const rolePayload: AppPermissionPayload = {
+      role_code: wr.role_code,
+      role_name_th: wr.role_name_th,
+      hierarchy_level: wr.hierarchy_level,
+      admin_scope: appAdminScope,
+    };
 
     const rawToken = generateRandomToken(32);
     const tokenHash = await sha256Hex(rawToken);

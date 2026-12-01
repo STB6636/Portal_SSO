@@ -78,12 +78,14 @@ export function useAppBootstrap() {
         queryClient.removeQueries({ queryKey: ['app-access'] });
         queryClient.removeQueries({ queryKey: QUERY_KEYS.myApps });
         queryClient.removeQueries({ queryKey: QUERY_KEYS.dashboardStats });
+        queryClient.removeQueries({ queryKey: ['reset-requests'] });
         return;
       }
       if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
         const currentState = useAuthStore.getState();
         // Skip duplicate hydration when LoginPage already hydrated the exact same user session
         if (event === 'SIGNED_IN' && currentState.initialized && currentState.user?.id === session.user.id) {
+          void queryClient.resetQueries({ queryKey: ['reset-requests'] });
           void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.masterData });
           void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.publicSettings });
           return;
@@ -95,6 +97,9 @@ export function useAppBootstrap() {
             setUser(profile);
           } else if (!currentState.user) {
             setUser(null);
+          }
+          if (event === 'SIGNED_IN') {
+            void queryClient.resetQueries({ queryKey: ['reset-requests'] });
           }
           void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.masterData });
           void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.publicSettings });

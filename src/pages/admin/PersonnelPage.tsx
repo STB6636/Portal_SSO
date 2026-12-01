@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AdminLayout } from '@/components/layout/AdminLayout';
@@ -29,11 +29,62 @@ import { QUERY_KEYS } from '@/lib/queryClient';
 import { useUiStore } from '@/stores/useUiStore';
 import type { OrgFilterState, PersonnelDirectoryItem } from '@/types/domain.types';
 
+const WORKING_PERSONNEL_STATUS_NAMES = new Set(['ปฏิบัติราชการ', 'ช่วยราชการ']);
+
+/**
+ * Working personnel are strictly those with status "ปฏิบัติราชการ" or "ช่วยราชการ".
+ * Falls back to `allows_account_provision` only when `status_name` is missing.
+ */
+export function isWorkingPersonnel(p: PersonnelDirectoryItem): boolean {
+  const statusName = (p.status_name ?? '').trim();
+  if (statusName) {
+    return WORKING_PERSONNEL_STATUS_NAMES.has(statusName);
+  }
+  return Boolean(p.allows_account_provision);
+}
+
+function isWorkingStatusLookup(st: { name_th?: string | null; allows_account_provision?: boolean | null }): boolean {
+  const statusName = (st.name_th ?? '').trim();
+  if (statusName) {
+    return WORKING_PERSONNEL_STATUS_NAMES.has(statusName);
+  }
+  return Boolean(st.allows_account_provision);
+}
+
+interface OrgRowGroup {
+  key: string;
+  label: string;
+  rows: PersonnelDirectoryItem[];
+}
+
 interface StatusTableSection {
   id: string;
   label: string;
   colorHex: string;
   rows: PersonnelDirectoryItem[];
+  orgGroups: OrgRowGroup[];
+}
+
+function groupRowsByOrgUnit(rows: PersonnelDirectoryItem[]): OrgRowGroup[] {
+  const map = new Map<string, OrgRowGroup>();
+  for (const item of rows) {
+    const label =
+      formatOrgDisplay({
+        officeName: item.office_name,
+        departmentName: item.department_name,
+        separator: ' > ',
+      }).full || 'ไม่ระบุสังกัด';
+    const key = `${item.office_id || cleanDisplaySegment(item.office_name) || '__NO_OFFICE__'}::${
+      item.department_id || cleanDisplaySegment(item.department_name) || '__NO_DEPT__'
+    }`;
+    let group = map.get(key);
+    if (!group) {
+      group = { key, label, rows: [] };
+      map.set(key, group);
+    }
+    group.rows.push(item);
+  }
+  return Array.from(map.values());
 }
 
 export default function PersonnelPage() {
@@ -102,9 +153,23 @@ export default function PersonnelPage() {
       .sort(hierarchyComparator);
   }, [rows, orgFilter, search, settings.bureau_name, hierarchyComparator]);
 
+  const workingRows = useMemo(() => rows.filter(isWorkingPersonnel), [rows]);
+
+  const workingOrgAndSearchFiltered = useMemo(
+    () => orgAndSearchFiltered.filter(isWorkingPersonnel),
+    [orgAndSearchFiltered]
+  );
+
+  const isAllMode = selectedStatusIds.length === 0;
+
   const statusChips = useMemo(
     () => [
-      { id: 'ALL', label: 'ทั้งหมด', count: orgAndSearchFiltered.length, colorHex: '#00744B' },
+      {
+        id: 'ALL',
+        label: 'ทั้งหมด (ปฏิบัติงาน)',
+        count: workingOrgAndSearchFiltered.length,
+        colorHex: '#00744B',
+      },
       ...sortedStatuses.map((st) => ({
         id: st.id,
         label: st.name_th,
@@ -112,42 +177,47 @@ export default function PersonnelPage() {
         colorHex: st.color_hex || '#00744B',
       })),
     ],
-    [sortedStatuses, orgAndSearchFiltered]
+    [sortedStatuses, orgAndSearchFiltered, workingOrgAndSearchFiltered]
   );
 
-  // Checkpoint C4-A Adjusted:
-  // When "ทั้งหมด" (selectedStatusIds.length === 0) is active, render separate cards for EVERY status TAG
-  // as if the user manually selected all TAGs; when 1+ TAGs selected, render cards for those selected TAGs.
+  // Default "ทั้งหมด (ปฏิบัติงาน)" shows ONLY working statuses (ปฏิบัติราชการ + ช่วยราชการ).
+  // Non-working status chips (ลาออก/พ้นสภาพ, เกษียณอายุราชการ, โอน/ย้าย, etc.) remain clickable
+  // so admins can inspect historical records when explicitly selected.
   const tableSections = useMemo<StatusTableSection[]>(() => {
-    const isAllMode = selectedStatusIds.length === 0;
     const targetStatuses = isAllMode
-      ? sortedStatuses
+      ? sortedStatuses.filter((st) => isWorkingStatusLookup(st))
       : sortedStatuses.filter((st) => selectedStatusIds.includes(st.id));
 
-    const sections: StatusTableSection[] = targetStatuses.map((st) => ({
-      id: st.id,
-      label: st.name_th,
-      colorHex: st.color_hex || '#00744B',
-      rows: orgAndSearchFiltered.filter((r) => r.status_id === st.id),
-    }));
+    const sections: StatusTableSection[] = targetStatuses.map((st) => {
+      const sourceRows = isAllMode ? workingOrgAndSearchFiltered : orgAndSearchFiltered;
+      const sectionRows = sourceRows.filter((r) => r.status_id === st.id);
+      return {
+        id: st.id,
+        label: st.name_th,
+        colorHex: st.color_hex || '#00744B',
+        rows: sectionRows,
+        orgGroups: groupRowsByOrgUnit(sectionRows),
+      };
+    });
 
     if (isAllMode) {
-      const knownStatusIds = new Set(sortedStatuses.map((s) => s.id));
-      const unassignedRows = orgAndSearchFiltered.filter(
-        (r) => !r.status_id || !knownStatusIds.has(r.status_id)
+      const placedIds = new Set(sections.flatMap((sec) => sec.rows.map((r) => r.id)));
+      const unassignedWorkingRows = workingOrgAndSearchFiltered.filter(
+        (r) => !placedIds.has(r.id)
       );
-      if (unassignedRows.length > 0) {
+      if (unassignedWorkingRows.length > 0) {
         sections.push({
           id: '__UNASSIGNED__',
           label: 'ไม่ระบุสถานะ',
           colorHex: '#64748B',
-          rows: unassignedRows,
+          rows: unassignedWorkingRows,
+          orgGroups: groupRowsByOrgUnit(unassignedWorkingRows),
         });
       }
     }
 
     return sections;
-  }, [selectedStatusIds, sortedStatuses, orgAndSearchFiltered]);
+  }, [isAllMode, selectedStatusIds, sortedStatuses, orgAndSearchFiltered, workingOrgAndSearchFiltered]);
 
   const filtered = useMemo(
     () => tableSections.flatMap((sec) => sec.rows),
@@ -291,7 +361,7 @@ export default function PersonnelPage() {
   return (
     <AdminLayout
       title="ข้อมูลบุคลากร"
-      subtitle="ทะเบียนประวัติบุคลากรกลาง (เรียงลำดับตามโครงสร้างหน่วยงานและตำแหน่ง)"
+      subtitle={`ทะเบียนประวัติบุคลากรกลาง (ปฏิบัติงานทั้งหมด ${workingRows.length.toLocaleString()} คน · นับเฉพาะปฏิบัติราชการและช่วยราชการ)`}
       activePage="personnel"
     >
       <div className="space-y-5 pt-4">
@@ -301,7 +371,9 @@ export default function PersonnelPage() {
             <div>
               <h2 className="font-extrabold text-base sm:text-lg flex items-center gap-2">
                 <i className="fa-solid fa-id-card" />
-                ทะเบียนประวัติบุคลากร ({filtered.length.toLocaleString()} / {rows.length.toLocaleString()} คน)
+                {isAllMode
+                  ? `ทะเบียนประวัติบุคลากรปฏิบัติงาน (${filtered.length.toLocaleString()} / ${workingRows.length.toLocaleString()} คน)`
+                  : `ทะเบียนประวัติบุคลากร (${filtered.length.toLocaleString()} คน · ปฏิบัติงานทั้งหมด ${workingRows.length.toLocaleString()} คน)`}
               </h2>
               <p className="text-xs text-emerald-100 mt-0.5">
                 เพิ่มรายบุคคล นำเข้าแบบตาราง CSV/Excel ส่งออกรายงาน หรือดาวน์โหลดแม่แบบ {IMPORT_COLUMNS.length} คอลัมน์
@@ -446,94 +518,114 @@ export default function PersonnelPage() {
                           </td>
                         </tr>
                       ) : (
-                        section.rows.map((item, rowIdx) => {
-                          const cleanOffice = cleanDisplaySegment(item.office_name);
-                          const subOrg = formatOrgDisplay({
-                            departmentName: item.department_name,
-                            divisionName: item.division_name,
-                          }).full;
-                          return (
-                            <tr
-                              key={item.id}
-                              onClick={() => setViewingPerson(item)}
-                              className="hover:bg-emerald-50/50 dark:hover:bg-slate-800/60 cursor-pointer transition"
-                              title="คลิกเพื่อดูข้อมูลประวัติบุคลากร (Resume & ก.พ. ๗)"
-                            >
-                              <td className="p-3 text-center font-mono text-slate-400">{rowIdx + 1}</td>
-                              <td className="p-3">
-                                <p className="font-bold text-sm text-slate-800 dark:text-white group-hover:text-[#00744B]">
-                                  {item.full_name}
-                                </p>
-                                <p className="font-mono text-[11px] text-slate-400">{maskCid(item.cid)}</p>
-                              </td>
-                              <td className="p-3 font-semibold">{formatRowPosition(item)}</td>
-                              <td className="p-3">
-                                <p className="font-semibold">{cleanOffice || '-'}</p>
-                                {subOrg && (
-                                  <p className="text-[11px] text-slate-500">{subOrg}</p>
-                                )}
-                              </td>
-                              <td className="p-3">
-                                {item.has_user_account ? (
-                                  <span className="text-emerald-600 font-bold">
-                                    <i className="fa-solid fa-circle-check mr-1" />
-                                    มีบัญชีแล้ว ({item.user_role})
+                        (() => {
+                          let rowSeq = 0;
+                          return section.orgGroups.map((orgGroup) => (
+                            <Fragment key={`${section.id}::${orgGroup.key}`}>
+                              <tr className="bg-emerald-50/70 dark:bg-emerald-950/30 border-l-4 border-[#00744B]">
+                                <td
+                                  colSpan={6}
+                                  className="px-4 py-2 font-bold text-xs text-[#005C3B] dark:text-emerald-300"
+                                >
+                                  <i className="fa-solid fa-sitemap mr-1.5" />
+                                  {orgGroup.label}
+                                  <span className="ml-2 px-2 py-0.5 rounded-full bg-emerald-600/15 text-[11px] font-extrabold">
+                                    ({orgGroup.rows.length.toLocaleString()} คน)
                                   </span>
-                                ) : item.allows_account_provision ? (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      void handleProvisionOne(item);
-                                    }}
-                                    className="px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 font-bold hover:bg-sky-100"
+                                </td>
+                              </tr>
+                              {orgGroup.rows.map((item) => {
+                                rowSeq += 1;
+                                const cleanOffice = cleanDisplaySegment(item.office_name);
+                                const subOrg = formatOrgDisplay({
+                                  departmentName: item.department_name,
+                                  divisionName: item.division_name,
+                                }).full;
+                                return (
+                                  <tr
+                                    key={item.id}
+                                    onClick={() => setViewingPerson(item)}
+                                    className="hover:bg-emerald-50/50 dark:hover:bg-slate-800/60 cursor-pointer transition"
+                                    title="คลิกเพื่อดูข้อมูลประวัติบุคลากร (Resume & ก.พ. ๗)"
                                   >
-                                    <i className="fa-solid fa-user-plus mr-1" />
-                                    สร้างบัญชี SSO
-                                  </button>
-                                ) : (
-                                  <span className="text-slate-400">สถานะระงับบัญชี</span>
-                                )}
-                              </td>
-                              <td className="p-3 text-right space-x-1.5 whitespace-nowrap">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    openKp7PrintTab(item.id);
-                                  }}
-                                  className="px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100 font-bold"
-                                  title="พิมพ์แบบฟอร์ม ก.พ. ๗ (เปิดแท็บใหม่)"
-                                >
-                                  <i className="fa-solid fa-print" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setEditing(item);
-                                    setModalOpen(true);
-                                  }}
-                                  className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-emerald-100 font-bold"
-                                  title="แก้ไขข้อมูลบุคลากร"
-                                >
-                                  <i className="fa-solid fa-pen" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    void handleDelete(item);
-                                  }}
-                                  className="px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-600 font-bold"
-                                  title="ลบข้อมูลบุคลากร"
-                                >
-                                  <i className="fa-solid fa-trash" />
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })
+                                    <td className="p-3 text-center font-mono text-slate-400">{rowSeq}</td>
+                                    <td className="p-3">
+                                      <p className="font-bold text-sm text-slate-800 dark:text-white group-hover:text-[#00744B]">
+                                        {item.full_name}
+                                      </p>
+                                      <p className="font-mono text-[11px] text-slate-400">{maskCid(item.cid)}</p>
+                                    </td>
+                                    <td className="p-3 font-semibold">{formatRowPosition(item)}</td>
+                                    <td className="p-3">
+                                      <p className="font-semibold">{cleanOffice || '-'}</p>
+                                      {subOrg && (
+                                        <p className="text-[11px] text-slate-500">{subOrg}</p>
+                                      )}
+                                    </td>
+                                    <td className="p-3">
+                                      {item.has_user_account ? (
+                                        <span className="text-emerald-600 font-bold">
+                                          <i className="fa-solid fa-circle-check mr-1" />
+                                          มีบัญชีแล้ว ({item.user_role})
+                                        </span>
+                                      ) : item.allows_account_provision ? (
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            void handleProvisionOne(item);
+                                          }}
+                                          className="px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 font-bold hover:bg-sky-100"
+                                        >
+                                          <i className="fa-solid fa-user-plus mr-1" />
+                                          สร้างบัญชี SSO
+                                        </button>
+                                      ) : (
+                                        <span className="text-slate-400">สถานะระงับบัญชี</span>
+                                      )}
+                                    </td>
+                                    <td className="p-3 text-right space-x-1.5 whitespace-nowrap">
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          openKp7PrintTab(item.id);
+                                        }}
+                                        className="px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100 font-bold"
+                                        title="พิมพ์แบบฟอร์ม ก.พ. ๗ (เปิดแท็บใหม่)"
+                                      >
+                                        <i className="fa-solid fa-print" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setEditing(item);
+                                          setModalOpen(true);
+                                        }}
+                                        className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-emerald-100 font-bold"
+                                        title="แก้ไขข้อมูลบุคลากร"
+                                      >
+                                        <i className="fa-solid fa-pen" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          void handleDelete(item);
+                                        }}
+                                        className="px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-600 font-bold"
+                                        title="ลบข้อมูลบุคลากร"
+                                      >
+                                        <i className="fa-solid fa-trash" />
+                                      </button>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </Fragment>
+                          ));
+                        })()
                       )}
                     </tbody>
                   </table>

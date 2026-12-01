@@ -168,8 +168,8 @@ export function MyProfileContent({
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newPassword.length < 8 || newPassword !== confirmPassword) {
-      showToast('รหัสเข้าใช้ใหม่ต้องมีอย่างน้อย 8 ตัวอักษรและตรงกัน', 'error');
+    if (newPassword.length < 6 || newPassword !== confirmPassword) {
+      showToast('รหัสเข้าใช้ใหม่ต้องมีอย่างน้อย 6 ตัวอักษรและตรงกัน', 'error');
       return;
     }
     setSavingPw(true);
@@ -542,11 +542,11 @@ export function MyProfileContent({
                   <label className="bma-label">รหัสเข้าใช้ใหม่ *</label>
                   <input
                     type="password"
-                    minLength={8}
+                    minLength={6}
                     required
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="อย่างน้อย 8 ตัวอักษร"
+                    placeholder="อย่างน้อย 6 ตัวอักษร"
                     className="bma-input"
                   />
                 </div>
@@ -554,7 +554,7 @@ export function MyProfileContent({
                   <label className="bma-label">ยืนยันรหัสเข้าใช้ใหม่ *</label>
                   <input
                     type="password"
-                    minLength={8}
+                    minLength={6}
                     required
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}

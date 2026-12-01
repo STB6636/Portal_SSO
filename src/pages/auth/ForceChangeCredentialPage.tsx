@@ -17,8 +17,8 @@ export default function ForceChangeCredentialPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newPassword.length < 8) {
-      showToast('รหัสเข้าใช้ใหม่ต้องมีอย่างน้อย 8 ตัวอักษร', 'error');
+    if (newPassword.length < 6) {
+      showToast('รหัสเข้าใช้ใหม่ต้องมีอย่างน้อย 6 ตัวอักษร', 'error');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -57,13 +57,14 @@ export default function ForceChangeCredentialPage() {
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           <div>
-            <label className="block text-xs font-bold mb-1">รหัสเข้าใช้ใหม่ (อย่างน้อย 8 ตัวอักษร)</label>
+            <label className="block text-xs font-bold mb-1">รหัสเข้าใช้ใหม่ (อย่างน้อย 6 ตัวอักษร)</label>
             <input
               type="password"
               required
-              minLength={8}
+              minLength={6}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="อย่างน้อย 6 ตัวอักษร"
               className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm"
             />
           </div>
@@ -72,9 +73,10 @@ export default function ForceChangeCredentialPage() {
             <input
               type="password"
               required
-              minLength={8}
+              minLength={6}
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder="กรอกรหัสเข้าใช้ใหม่อีกครั้ง"
               className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm"
             />
           </div>

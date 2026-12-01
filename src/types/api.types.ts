@@ -36,6 +36,7 @@ export interface SchemaHealthReport {
 export interface DashboardStatsResponse {
   total_personnel: number;
   active_personnel: number;
+  seconded_personnel?: number;
   total_users: number;
   pending_reset_requests: number;
   total_webapps: number;

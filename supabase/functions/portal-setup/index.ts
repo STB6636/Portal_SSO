@@ -25,8 +25,8 @@ Deno.serve(async (req: Request) => {
     const lastName = String(body.last_name || '').trim();
     const bureauName = String(body.bureau_name || '').trim();
 
-    if (!/^\d{13}$/.test(cid) || !firstName || !lastName || password.length < 8) {
-      return jsonResponse({ success: false, message: 'ข้อมูลไม่ครบถ้วน หรือรหัสผ่านสั้นกว่า 8 ตัวอักษร' }, 400);
+    if (!/^\d{13}$/.test(cid) || !firstName || !lastName || password.length < 6) {
+      return jsonResponse({ success: false, message: 'ข้อมูลไม่ครบถ้วน หรือรหัสผ่านสั้นกว่า 6 ตัวอักษร' }, 400);
     }
 
     const authEmail = email || `${cid}@portal-sso.local`;

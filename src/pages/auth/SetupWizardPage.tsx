@@ -26,8 +26,8 @@ export default function SetupWizardPage() {
       showToast(cidCheck.message || 'เลขประจำตัวประชาชนไม่ถูกต้อง', 'error');
       return;
     }
-    if (form.password.length < 8) {
-      showToast('รหัสเข้าใช้ต้องมีอย่างน้อย 8 ตัวอักษร', 'error');
+    if (form.password.length < 6) {
+      showToast('รหัสเข้าใช้ต้องมีอย่างน้อย 6 ตัวอักษร', 'error');
       return;
     }
     if (form.password !== form.confirm_password) {
@@ -134,13 +134,14 @@ export default function SetupWizardPage() {
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-bold mb-1">รหัสเข้าใช้ (อย่างน้อย 8 ตัวอักษร) *</label>
+              <label className="block text-xs font-bold mb-1">รหัสเข้าใช้ (อย่างน้อย 6 ตัวอักษร) *</label>
               <input
                 type="password"
                 required
-                minLength={8}
+                minLength={6}
                 value={form.password}
                 onChange={(e) => setForm({ ...form, password: e.target.value })}
+                placeholder="อย่างน้อย 6 ตัวอักษร"
                 className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm"
               />
             </div>
@@ -149,9 +150,10 @@ export default function SetupWizardPage() {
               <input
                 type="password"
                 required
-                minLength={8}
+                minLength={6}
                 value={form.confirm_password}
                 onChange={(e) => setForm({ ...form, confirm_password: e.target.value })}
+                placeholder="กรอกรหัสเข้าใช้อีกครั้ง"
                 className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm"
               />
             </div>

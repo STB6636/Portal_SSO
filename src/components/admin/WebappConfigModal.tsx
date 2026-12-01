@@ -16,7 +16,7 @@ import { useUiStore } from '@/stores/useUiStore';
 import { confirmDialog } from '@/stores/useConfirmStore';
 import { showDriveNotConfiguredAlert } from '@/lib/confirmHelpers';
 import { QUERY_KEYS } from '@/lib/queryClient';
-import type { WebappRoleRow, WebappStatus } from '@/types/database.types';
+import type { WebappStatus } from '@/types/database.types';
 import type { WebappWithRoles } from '@/types/domain.types';
 
 interface WebappConfigModalProps {
@@ -26,89 +26,11 @@ interface WebappConfigModalProps {
   onSaved: () => void;
 }
 
-type RoleDraft = {
-  id?: string;
-  role_code: string;
-  role_name_th: string;
-  description: string;
-  hierarchy_level: number;
-  color_hex: string;
-  is_default_on_grant: boolean;
-  is_app_admin: boolean;
-  allow_scoped_admin_grant: boolean;
-  sort_order: number;
-  is_active: boolean;
-};
-
-const STANDARD_ROLES: RoleDraft[] = [
-  {
-    role_code: 'SUPERADMIN',
-    role_name_th: 'SuperAdmin',
-    description: 'ผู้ดูแลระบบย่อยระดับสูงสุด เห็นและจัดการได้ทุกหน่วยงานในแอปนี้',
-    hierarchy_level: 90,
-    color_hex: '#BE123C',
-    is_default_on_grant: false,
-    is_app_admin: true,
-    allow_scoped_admin_grant: false,
-    sort_order: 1,
-    is_active: true,
-  },
-  {
-    role_code: 'ADMIN',
-    role_name_th: 'Admin',
-    description: 'ผู้ดูแลระบบย่อยตามขอบเขตการมองเห็น (สำนักงาน/กอง หรือ ส่วน/ฝ่าย)',
-    hierarchy_level: 50,
-    color_hex: '#D97706',
-    is_default_on_grant: false,
-    is_app_admin: false,
-    allow_scoped_admin_grant: false,
-    sort_order: 2,
-    is_active: true,
-  },
-  {
-    role_code: 'USER',
-    role_name_th: 'User',
-    description: 'ผู้ใช้งานทั่วไปของเว็บแอปย่อย (อำนาจการกระทำกำหนดเพิ่มเติมในแอปย่อย)',
-    hierarchy_level: 10,
-    color_hex: '#00744B',
-    is_default_on_grant: true,
-    is_app_admin: false,
-    allow_scoped_admin_grant: true,
-    sort_order: 3,
-    is_active: true,
-  },
-];
-
-function normalizeToStandardThreeRoles(existing?: WebappRoleRow[] | null): RoleDraft[] {
-  const byCode = new Map<string, WebappRoleRow>();
-  for (const r of existing ?? []) {
-    byCode.set((r.role_code || '').trim().toUpperCase(), r);
-  }
-  return STANDARD_ROLES.map((std) => {
-    const matched = byCode.get(std.role_code);
-    if (!matched) return { ...std };
-    return {
-      id: matched.id,
-      role_code: std.role_code,
-      role_name_th: matched.role_name_th || std.role_name_th,
-      description: matched.description ?? std.description,
-      hierarchy_level: std.hierarchy_level,
-      color_hex: matched.color_hex || std.color_hex,
-      is_default_on_grant: std.role_code === 'USER',
-      is_app_admin: std.role_code === 'SUPERADMIN',
-      allow_scoped_admin_grant:
-        std.role_code === 'USER' ? matched.allow_scoped_admin_grant !== false : false,
-      sort_order: std.sort_order,
-      is_active: true,
-    };
-  });
-}
-
 export function WebappConfigModal({ open, webapp, onClose, onSaved }: WebappConfigModalProps) {
   const showToast = useUiStore((s) => s.showToast);
   const { settings } = useSettings();
   const navigate = useNavigate();
-  const [tab, setTab] = useState<1 | 2 | 3 | 4>(1);
+  const [tab, setTab] = useState<1 | 2 | 3>(1);
   const [saving, setSaving] = useState(false);
   const [uploadingIcon, setUploadingIcon] = useState(false);
   const [rotatingKey, setRotatingKey] = useState(false);
@@ -126,9 +48,7 @@ export function WebappConfigModal({ open, webapp, onClose, onSaved }: WebappConf
   const [iconUrl, setIconUrl] = useState('');
   const [color, setColor] = useState('#00744B');
   const [status, setStatus] = useState<WebappStatus>('ACTIVE');
-  const [autoGrant, setAutoGrant] = useState(false);
   const [sortOrder, setSortOrder] = useState(0);
-  const [roles, setRoles] = useState<RoleDraft[]>(STANDARD_ROLES);
   const [selectedScopes, setSelectedScopes] = useState<string[]>([]);
   const [originsText, setOriginsText] = useState('');
 
@@ -153,9 +73,7 @@ export function WebappConfigModal({ open, webapp, onClose, onSaved }: WebappConf
       setIconUrl(webapp.icon_url || '');
       setColor(webapp.color || '#00744B');
       setStatus(webapp.status);
-      setAutoGrant(Boolean(webapp.auto_grant_on_provision));
       setSortOrder(webapp.sort_order ?? 0);
-      setRoles(normalizeToStandardThreeRoles(webapp.roles));
       setSelectedScopes(webapp.scopes || []);
       setOriginsText((webapp.allowed_origins || []).join('\n'));
     } else {
@@ -168,9 +86,7 @@ export function WebappConfigModal({ open, webapp, onClose, onSaved }: WebappConf
       setIconUrl('');
       setColor('#00744B');
       setStatus('ACTIVE');
-      setAutoGrant(false);
       setSortOrder(0);
-      setRoles(normalizeToStandardThreeRoles(null));
       setSelectedScopes(['permission:read', 'personnel:read']);
       setOriginsText('');
     }
@@ -185,17 +101,6 @@ export function WebappConfigModal({ open, webapp, onClose, onSaved }: WebappConf
     if (!/^https?:\/\/.+/i.test(url.trim())) {
       showToast('URL ปลายทางต้องขึ้นต้นด้วย http:// หรือ https://', 'warning');
       setTab(1);
-      return;
-    }
-    if (roles.length === 0 || roles.some((r) => !r.role_code.trim() || !r.role_name_th.trim())) {
-      showToast('กรุณากำหนดระดับสิทธิ์อย่างน้อย 1 รายการ (ต้องมี Role Code และชื่อภาษาไทย)', 'warning');
-      setTab(2);
-      return;
-    }
-    const normalizedRoleCodes = roles.map((r) => r.role_code.trim().toUpperCase());
-    if (new Set(normalizedRoleCodes).size !== normalizedRoleCodes.length) {
-      showToast('พบ Role Code ซ้ำกันภายในเว็บแอปนี้ กรุณาตรวจสอบแท็บที่ 2', 'warning');
-      setTab(2);
       return;
     }
 
@@ -222,21 +127,9 @@ export function WebappConfigModal({ open, webapp, onClose, onSaved }: WebappConf
         icon_url: iconUrl.trim(),
         color: color.trim() || '#00744B',
         status,
-        auto_grant_on_provision: autoGrant,
+        auto_grant_on_provision: false,
         sort_order: Number(sortOrder) || 0,
-        roles: roles.map((r, i) => ({
-          id: r.id,
-          role_code: r.role_code.trim().toUpperCase(),
-          role_name_th: r.role_name_th.trim(),
-          description: r.description.trim() || null,
-          hierarchy_level: Number(r.hierarchy_level) || i + 1,
-          color_hex: r.color_hex || '#00744B',
-          is_default_on_grant: r.is_default_on_grant,
-          is_app_admin: r.is_app_admin,
-          allow_scoped_admin_grant: r.allow_scoped_admin_grant,
-          sort_order: Number(r.sort_order) || i + 1,
-          is_active: r.is_active,
-        })) as Array<Partial<WebappRoleRow>>,
+        roles: [],
         scopes: safeScopes,
         allowed_origins: allowedOrigins,
       });
@@ -353,7 +246,7 @@ export function WebappConfigModal({ open, webapp, onClose, onSaved }: WebappConf
       open={open}
       onClose={handleCancelClose}
       title={webapp ? `ตั้งค่าเว็บแอป: ${webapp.name}` : 'ลงทะเบียนเว็บแอปย่อยใหม่'}
-      subtitle="นิยามข้อมูลแอป มาตรฐาน 3 ระดับสิทธิ์ (SuperAdmin / Admin / User) API Scopes และ Allowed Origins"
+      subtitle="ตั้งค่าข้อมูลทั่วไป รูปลักษณ์ API Key, Scopes และ Allowed Origins ของเว็บแอปย่อย"
       icon="fa-window-restore"
       maxWidthClass="max-w-4xl"
       footer={
@@ -371,10 +264,9 @@ export function WebappConfigModal({ open, webapp, onClose, onSaved }: WebappConf
       {/* Tabs */}
       <div className="flex flex-wrap gap-1.5 pb-4 mb-4 border-b border-slate-200 dark:border-slate-700">
         {[
-          { id: 1 as const, label: '1. ข้อมูลทั่วไป & Auto-Grant', icon: 'fa-circle-info' },
-          { id: 2 as const, label: `2. ระดับสิทธิ์รายแอป (${roles.length})`, icon: 'fa-user-shield' },
-          { id: 3 as const, label: '3. API Key, Scopes & Origins', icon: 'fa-key' },
-          { id: 4 as const, label: '4. สรุปสิทธิ์ใช้งาน', icon: 'fa-chart-pie' },
+          { id: 1 as const, label: '1. ข้อมูลทั่วไป & รูปลักษณ์', icon: 'fa-circle-info' },
+          { id: 2 as const, label: '2. API Key, Scopes & Origins', icon: 'fa-key' },
+          { id: 3 as const, label: '3. สรุปสิทธิ์ใช้งาน', icon: 'fa-chart-pie' },
         ].map((t) => (
           <button
             key={t.id}
@@ -392,7 +284,7 @@ export function WebappConfigModal({ open, webapp, onClose, onSaved }: WebappConf
         ))}
       </div>
 
-      {/* TAB 1: Basic Info */}
+      {/* TAB 1: Basic Info & Appearance */}
       {tab === 1 && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
           <div>
@@ -529,7 +421,7 @@ export function WebappConfigModal({ open, webapp, onClose, onSaved }: WebappConf
               </div>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-3 sm:col-span-2">
             <div>
               <label className="bma-label">สถานะระบบ</label>
               <select
@@ -552,156 +444,11 @@ export function WebappConfigModal({ open, webapp, onClose, onSaved }: WebappConf
               />
             </div>
           </div>
-          <div className="sm:col-span-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-950/20 p-3.5">
-            <label className="inline-flex items-start gap-2.5 cursor-pointer">
-              <input
-                type="checkbox"
-                className="mt-1"
-                checked={autoGrant}
-                onChange={(e) => setAutoGrant(e.target.checked)}
-              />
-              <span>
-                <strong className="block text-slate-800 dark:text-slate-100">
-                  มอบสิทธิ์อัตโนมัติเมื่อสร้างบัญชีผู้ใช้ใหม่ (auto_grant_on_provision)
-                </strong>
-                <span className="text-xs text-slate-500">
-                  เมื่อเปิดใช้งาน บุคลากรที่ถูกสร้างบัญชีผ่าน Auto-Provision จะได้รับสิทธิ์ระดับเริ่มต้น (is_default_on_grant) ของแอปนี้ทันที
-                </span>
-              </span>
-            </label>
-          </div>
         </div>
       )}
 
-      {/* TAB 2: Standard 3-Role Model (Locked) */}
+      {/* TAB 2: API Key, Scopes & Allowed Origins */}
       {tab === 2 && (
-        <div className="space-y-3">
-          <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 p-3 text-xs text-emerald-900 dark:text-emerald-200 flex items-start gap-2.5">
-            <i className="fa-solid fa-shield-halved mt-0.5 text-[#00744B] dark:text-emerald-400 shrink-0" />
-            <div className="space-y-0.5 leading-relaxed">
-              <div className="font-bold">
-                มาตรฐานระดับสิทธิ์ 3 ระดับสำหรับทุกเว็บแอปย่อย (SuperAdmin · Admin · User)
-              </div>
-              <p className="text-[11px] text-emerald-800/90 dark:text-emerald-300/90">
-                Portal SSO ล็อกมาตรฐาน 3 บทบาทหลักและขอบเขตการมองเห็นของ <strong>Admin (สำนักงาน/กอง หรือ ส่วน/ฝ่าย)</strong> ให้เป็นเอกภาพทุกแอปย่อย ส่วนอำนาจการกระทำ/ฟีเจอร์ย่อย (เช่น เพิ่ม/แก้ไข/อนุมัติ) ให้ไปกำหนดเพิ่มเติมภายในแต่ละเว็บแอปย่อยเอง
-              </p>
-            </div>
-          </div>
-
-          <div className="space-y-2.5">
-            {roles.map((r, idx) => (
-              <div
-                key={r.role_code}
-                className="rounded-xl border border-slate-200 dark:border-slate-700 p-3 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5"
-              >
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                  <div className="sm:col-span-3">
-                    <label className="text-[11px] font-bold text-slate-500 flex items-center gap-1">
-                      Role Code
-                      <i className="fa-solid fa-lock text-[9px] text-slate-400" title="มาตรฐานระบบ (ล็อก)" />
-                    </label>
-                    <input
-                      readOnly
-                      disabled
-                      className="bma-input text-xs font-mono uppercase py-1.5 bg-slate-100 dark:bg-slate-900/70 text-slate-600 dark:text-slate-300 cursor-not-allowed"
-                      value={r.role_code}
-                    />
-                  </div>
-                  <div className="sm:col-span-5">
-                    <label className="text-[11px] font-bold text-slate-500">ชื่อแสดงผล *</label>
-                    <input
-                      className="bma-input text-xs py-1.5"
-                      value={r.role_name_th}
-                      onChange={(e) =>
-                        setRoles((prev) =>
-                          prev.map((x, i) => (i === idx ? { ...x, role_name_th: e.target.value } : x))
-                        )
-                      }
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="text-[11px] font-bold text-slate-500">ลำดับขั้น</label>
-                    <input
-                      type="number"
-                      readOnly
-                      disabled
-                      className="bma-input text-xs py-1.5 bg-slate-100 dark:bg-slate-900/70 text-slate-600 dark:text-slate-300 cursor-not-allowed"
-                      value={r.hierarchy_level}
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="text-[11px] font-bold text-slate-500">สีป้าย</label>
-                    <input
-                      type="color"
-                      className="h-8 w-full rounded border border-slate-300 cursor-pointer"
-                      value={r.color_hex}
-                      onChange={(e) =>
-                        setRoles((prev) =>
-                          prev.map((x, i) => (i === idx ? { ...x, color_hex: e.target.value } : x))
-                        )
-                      }
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-[11px] font-bold text-slate-500">คำอธิบายบทบาท (ไม่บังคับ)</label>
-                  <input
-                    className="bma-input text-xs py-1.5"
-                    value={r.description}
-                    placeholder="อธิบายขอบเขตหน้าที่ของระดับสิทธิ์นี้..."
-                    onChange={(e) =>
-                      setRoles((prev) =>
-                        prev.map((x, i) => (i === idx ? { ...x, description: e.target.value } : x))
-                      )
-                    }
-                  />
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3 text-xs pt-1">
-                  {r.role_code === 'SUPERADMIN' && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300">
-                      <i className="fa-solid fa-crown text-[10px]" />
-                      เห็นและจัดการทุกหน่วยงานในแอป (มอบสิทธิ์ได้เฉพาะ Portal SUPERADMIN)
-                    </span>
-                  )}
-                  {r.role_code === 'ADMIN' && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
-                      <i className="fa-solid fa-sitemap text-[10px]" />
-                      บังคับระบุขอบเขตการมองเห็น (สำนักงาน/กอง หรือ ส่วน/ฝ่าย) เมื่อมอบสิทธิ์
-                    </span>
-                  )}
-                  {r.role_code === 'USER' && (
-                    <>
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
-                        <i className="fa-solid fa-check text-[10px]" />
-                        ค่าเริ่มต้น (Default)
-                      </span>
-                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={r.allow_scoped_admin_grant}
-                          onChange={(e) =>
-                            setRoles((prev) =>
-                              prev.map((x, i) =>
-                                i === idx ? { ...x, allow_scoped_admin_grant: e.target.checked } : x
-                              )
-                            )
-                          }
-                        />
-                        อนุญาตให้ Portal Admin ประจำสังกัดมอบสิทธิ์ User นี้ได้
-                      </label>
-                    </>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* TAB 3: API Key, Scopes & Allowed Origins */}
-      {tab === 3 && (
         <div className="space-y-5 text-sm">
           {/* API Key Box */}
           <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-4 space-y-3">
@@ -812,8 +559,8 @@ export function WebappConfigModal({ open, webapp, onClose, onSaved }: WebappConf
         </div>
       )}
 
-      {/* TAB 4: Summary */}
-      {tab === 4 && (
+      {/* TAB 3: Summary */}
+      {tab === 3 && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-4">
@@ -823,10 +570,11 @@ export function WebappConfigModal({ open, webapp, onClose, onSaved }: WebappConf
               </div>
             </div>
             <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-4">
-              <div className="text-xs text-slate-500">จำนวนระดับสิทธิ์ที่นิยามไว้</div>
+              <div className="text-xs text-slate-500">ระดับสิทธิ์มาตรฐาน</div>
               <div className="text-2xl font-extrabold text-slate-800 dark:text-slate-100">
-                {roles.length} ระดับ
+                3 ระดับ
               </div>
+              <div className="text-[11px] text-slate-400 mt-0.5">SuperAdmin · Admin · User</div>
             </div>
             <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-4">
               <div className="text-xs text-slate-500">API Scopes ที่เปิดใช้งาน</div>
@@ -845,7 +593,7 @@ export function WebappConfigModal({ open, webapp, onClose, onSaved }: WebappConf
 
 const sso = new PortalSsoClient({
   portalApiUrl: 'https://<project-ref>.supabase.co/functions/v1/portal-api',
-  apiKey: '<API_KEY_FROM_TAB_3>',
+  apiKey: '<API_KEY_FROM_TAB_2>',
 });
 
 // ตรวจสอบ sso_token จาก URL เมื่อเปิดมาจาก Portal SSO
