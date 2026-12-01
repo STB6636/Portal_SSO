@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ResponsiveModal } from '@/components/common/ResponsiveModal';
 import { ThaiDatePicker, focusInvalidThaiDateInput } from '@/components/common/ThaiDatePicker';
 import { appAccessService, type AppAccessMatrixRow } from '@/services/appAccessService';
 import { useScopedPermissions } from '@/hooks/useScopedPermissions';
 import { extractBangkokIsoDate, isoDateToBangkokEndOfDayIso } from '@/lib/thaiDate';
+import { flattenOrgUnitsInTreeOrder } from '@/lib/masterDataSort';
 import { formatOrgDisplay } from '@/lib/positionFormatter';
 import { useUiStore } from '@/stores/useUiStore';
 import type { ScopedUserViewRow } from '@/services/userService';
+import type { AdminScopeLevelNo, OrgUnitRow } from '@/types/database.types';
 import type { WebappWithRoles } from '@/types/domain.types';
 
 interface UserAppDrawerProps {
@@ -14,6 +16,7 @@ interface UserAppDrawerProps {
   user: ScopedUserViewRow | null;
   webapps: WebappWithRoles[];
   existingPermissions: AppAccessMatrixRow[];
+  orgUnits?: OrgUnitRow[];
   onClose: () => void;
   onSaved: () => void;
 }
@@ -23,7 +26,34 @@ interface AppPermDraft {
   webapp_role_id: string;
   expires_at: string;
   note: string;
+  scope_level_no: AdminScopeLevelNo;
+  org_unit_id: string;
   dirty: boolean;
+}
+
+function getDefaultAdminScope(
+  user: ScopedUserViewRow,
+  existing?: AppAccessMatrixRow
+): { scope_level_no: AdminScopeLevelNo; org_unit_id: string } {
+  if (existing?.scope_level_no && existing?.scope_org_unit_id) {
+    return {
+      scope_level_no: existing.scope_level_no,
+      org_unit_id: existing.scope_org_unit_id,
+    };
+  }
+  if (user.scope_level_no && user.scope_org_unit_id) {
+    return {
+      scope_level_no: user.scope_level_no,
+      org_unit_id: user.scope_org_unit_id,
+    };
+  }
+  if (user.department_id) {
+    return { scope_level_no: 3, org_unit_id: user.department_id };
+  }
+  if (user.office_id) {
+    return { scope_level_no: 2, org_unit_id: user.office_id };
+  }
+  return { scope_level_no: 2, org_unit_id: '' };
 }
 
 export function UserAppDrawer({
@@ -31,6 +61,7 @@ export function UserAppDrawer({
   user,
   webapps,
   existingPermissions,
+  orgUnits = [],
   onClose,
   onSaved,
 }: UserAppDrawerProps) {
@@ -40,6 +71,19 @@ export function UserAppDrawer({
   const [drafts, setDrafts] = useState<Record<string, AppPermDraft>>({});
   const [invalidApps, setInvalidApps] = useState<Record<string, boolean>>({});
   const [saving, setSaving] = useState(false);
+
+  const flattenedOrgUnits = useMemo(
+    () => flattenOrgUnitsInTreeOrder(orgUnits, { activeOnly: true }),
+    [orgUnits]
+  );
+  const lv2Nodes = useMemo(
+    () => flattenedOrgUnits.filter((n) => n.unit.level_no === 2),
+    [flattenedOrgUnits]
+  );
+  const lv3Nodes = useMemo(
+    () => flattenedOrgUnits.filter((n) => n.unit.level_no === 3),
+    [flattenedOrgUnits]
+  );
 
   useEffect(() => {
     if (!open || !user) return;
@@ -56,11 +100,14 @@ export function UserAppDrawer({
       );
       const defaultRole =
         grantableRoles.find((r) => r.is_default_on_grant) || grantableRoles[0] || app.roles?.[0];
+      const defaultScope = getDefaultAdminScope(user, existing);
       next[app.id] = {
         is_allowed: existing ? existing.is_allowed : false,
         webapp_role_id: existing?.webapp_role_id || defaultRole?.id || '',
         expires_at: extractBangkokIsoDate(existing?.expires_at),
         note: existing?.note || '',
+        scope_level_no: defaultScope.scope_level_no,
+        org_unit_id: defaultScope.org_unit_id,
         dirty: false,
       };
     }
@@ -69,6 +116,12 @@ export function UserAppDrawer({
   }, [open, user, webapps, existingPermissions, isSuperAdmin]);
 
   if (!user) return null;
+
+  const findRoleCode = (webappId: string, roleId: string): string => {
+    const app = webapps.find((w) => w.id === webappId);
+    const role = (app?.roles || []).find((r) => r.id === roleId);
+    return (role?.role_code || '').trim().toUpperCase();
+  };
 
   const handleSaveAll = async () => {
     const invalidInput = focusInvalidThaiDateInput(contentRef.current);
@@ -84,9 +137,24 @@ export function UserAppDrawer({
       return;
     }
 
+    // Validate per-webapp Admin visibility scope
+    for (const [webappId, d] of dirtyApps) {
+      const roleCode = findRoleCode(webappId, d.webapp_role_id);
+      if (d.is_allowed && roleCode === 'ADMIN' && !d.org_unit_id) {
+        const appName = webapps.find((w) => w.id === webappId)?.name || 'เว็บแอปย่อย';
+        showToast(
+          `สิทธิ์ Admin ของ "${appName}" บังคับต้องระบุขอบเขตการมองเห็น (สำนักงาน/กอง หรือ ส่วน/ฝ่าย)`,
+          'warning'
+        );
+        return;
+      }
+    }
+
     setSaving(true);
     try {
       for (const [webappId, d] of dirtyApps) {
+        const roleCode = findRoleCode(webappId, d.webapp_role_id);
+        const isScopedAppAdmin = d.is_allowed && roleCode === 'ADMIN';
         await appAccessService.bulkGrant({
           webappId,
           webappRoleId: d.webapp_role_id,
@@ -94,6 +162,8 @@ export function UserAppDrawer({
           isAllowed: d.is_allowed,
           expiresAt: isoDateToBangkokEndOfDayIso(d.expires_at),
           note: d.note.trim() || null,
+          scopeLevelNo: isScopedAppAdmin ? d.scope_level_no : null,
+          orgUnitId: isScopedAppAdmin ? d.org_unit_id : null,
         });
       }
       showToast(`บันทึกสิทธิ์เว็บแอปของ ${user.full_name || user.username} เรียบร้อย`, 'success');
@@ -137,6 +207,9 @@ export function UserAppDrawer({
             !isSuperAdmin &&
             d.webapp_role_id &&
             !grantableRoles.some((r) => r.id === d.webapp_role_id);
+          const selectedRoleCode = findRoleCode(app.id, d.webapp_role_id);
+          const needsAdminScope = d.is_allowed && selectedRoleCode === 'ADMIN';
+          const scopeNodes = d.scope_level_no === 2 ? lv2Nodes : lv3Nodes;
 
           return (
             <div
@@ -197,12 +270,27 @@ export function UserAppDrawer({
                     <select
                       className="bma-input text-xs py-1.5"
                       value={d.webapp_role_id}
-                      onChange={(e) =>
-                        setDrafts((prev) => ({
-                          ...prev,
-                          [app.id]: { ...(prev[app.id] ?? d), webapp_role_id: e.target.value, dirty: true },
-                        }))
-                      }
+                      onChange={(e) => {
+                        const nextRoleId = e.target.value;
+                        const nextCode = findRoleCode(app.id, nextRoleId);
+                        setDrafts((prev) => {
+                          const current = prev[app.id] ?? d;
+                          const fallbackScope =
+                            nextCode === 'ADMIN' && !current.org_unit_id
+                              ? getDefaultAdminScope(user)
+                              : null;
+                          return {
+                            ...prev,
+                            [app.id]: {
+                              ...current,
+                              webapp_role_id: nextRoleId,
+                              scope_level_no: fallbackScope?.scope_level_no ?? current.scope_level_no,
+                              org_unit_id: fallbackScope?.org_unit_id ?? current.org_unit_id,
+                              dirty: true,
+                            },
+                          };
+                        });
+                      }}
                     >
                       {grantableRoles.map((r) => (
                         <option key={r.id} value={r.id}>
@@ -230,6 +318,97 @@ export function UserAppDrawer({
                       placeholder="วว/ดด/พ.ศ."
                     />
                   </div>
+
+                  {needsAdminScope && (
+                    <div className="sm:col-span-2 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 p-3 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-[11px] font-bold text-amber-900 dark:text-amber-200">
+                          <i className="fa-solid fa-sitemap mr-1.5" />
+                          ขอบเขตการมองเห็นของ Admin ในแอปนี้ *
+                        </label>
+                        <span className="text-[10px] text-amber-700 dark:text-amber-300">
+                          กำหนดแยกอิสระรายเว็บแอป
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDrafts((prev) => ({
+                              ...prev,
+                              [app.id]: {
+                                ...(prev[app.id] ?? d),
+                                scope_level_no: 2,
+                                org_unit_id: '',
+                                dirty: true,
+                              },
+                            }))
+                          }
+                          className={`py-1.5 px-2.5 rounded-lg text-[11px] font-bold border transition ${
+                            d.scope_level_no === 2
+                              ? 'bg-[#00744B] text-white border-[#00744B]'
+                              : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                          }`}
+                        >
+                          สำนักงาน/กอง (Lv2)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDrafts((prev) => ({
+                              ...prev,
+                              [app.id]: {
+                                ...(prev[app.id] ?? d),
+                                scope_level_no: 3,
+                                org_unit_id: '',
+                                dirty: true,
+                              },
+                            }))
+                          }
+                          className={`py-1.5 px-2.5 rounded-lg text-[11px] font-bold border transition ${
+                            d.scope_level_no === 3
+                              ? 'bg-[#00744B] text-white border-[#00744B]'
+                              : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                          }`}
+                        >
+                          ส่วน/ฝ่าย (Lv3)
+                        </button>
+                      </div>
+                      <div>
+                        <select
+                          aria-label={`ขอบเขตสังกัดของ Admin สำหรับ ${app.name}`}
+                          className="bma-input text-xs py-1.5"
+                          value={d.org_unit_id}
+                          onChange={(e) =>
+                            setDrafts((prev) => ({
+                              ...prev,
+                              [app.id]: {
+                                ...(prev[app.id] ?? d),
+                                org_unit_id: e.target.value,
+                                dirty: true,
+                              },
+                            }))
+                          }
+                        >
+                          <option value="">
+                            -- เลือก{d.scope_level_no === 2 ? 'สำนักงาน/กอง' : 'ส่วน/ฝ่าย'}ที่ดูแล --
+                          </option>
+                          {scopeNodes.map(({ unit: u, parentName }) => {
+                            const label =
+                              d.scope_level_no === 3 && parentName
+                                ? `${u.name_th} (${parentName})`
+                                : u.name_th;
+                            return (
+                              <option key={u.id} value={u.id}>
+                                {label}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="sm:col-span-2">
                     <label className="text-[11px] font-semibold text-slate-500 block mb-1">
                       หมายเหตุ (Note)

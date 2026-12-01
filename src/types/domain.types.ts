@@ -234,6 +234,9 @@ export interface MyAppLaunchCard {
   role_color: string | null;
   hierarchy_level: number;
   expires_at: string | null;
+  scope_level_no?: AdminScopeLevelNo | null;
+  scope_org_unit_id?: string | null;
+  scope_org_unit_name?: string | null;
 }
 
 export interface WebappWithRoles extends WebappRow {

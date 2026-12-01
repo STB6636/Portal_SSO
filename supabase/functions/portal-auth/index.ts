@@ -1,5 +1,5 @@
 import { handleCorsPreflight, jsonResponse } from '../_shared/cors.ts';
-import { createAdminClient, requireAuthenticatedActor } from '../_shared/auth.ts';
+import { createAdminClient, resolveAuthenticatedActor } from '../_shared/auth.ts';
 import { isPersonnelInActorScope } from '../_shared/scopeGuard.ts';
 
 Deno.serve(async (req: Request) => {
@@ -97,23 +97,128 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === 'change-credential' && req.method === 'POST') {
-      const actor = await requireAuthenticatedActor(req, admin);
-      if (!actor) return jsonResponse({ success: false, message: 'Unauthorized' }, 401);
+      const authRes = await resolveAuthenticatedActor(req, admin);
+      if (!authRes.ok) {
+        return jsonResponse(
+          { success: false, code: authRes.code, message: authRes.message },
+          authRes.status
+        );
+      }
+      const { actor, token: callerToken } = authRes;
 
       const { new_password } = await req.json();
-      if (!new_password || String(new_password).length < 8) {
+      const nextPassword = String(new_password || '');
+      if (nextPassword.length < 8) {
         return jsonResponse({ success: false, message: 'รหัสเข้าใช้ใหม่ต้องมีอย่างน้อย 8 ตัวอักษร' }, 400);
       }
 
-      const { error: updErr } = await admin.auth.admin.updateUserById(actor.id, { password: String(new_password) });
-      if (updErr) return jsonResponse({ success: false, message: updErr.message }, 400);
+      // Use GoTrue user-scoped PUT /auth/v1/user instead of admin.updateUserById()
+      // so the caller's CURRENT session stays active in auth.sessions while revoking other sessions.
+      const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
+      const anonKey = Deno.env.get('SUPABASE_ANON_KEY') || req.headers.get('apikey') || '';
+      if (!supabaseUrl || !anonKey) {
+        return jsonResponse(
+          { success: false, message: 'การตั้งค่าเซิร์ฟเวอร์ยืนยันตัวตนไม่สมบูรณ์' },
+          500
+        );
+      }
 
-      await admin
+      const updateRes = await fetch(`${supabaseUrl}/auth/v1/user`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${callerToken}`,
+          apikey: anonKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ password: nextPassword }),
+      });
+
+      if (!updateRes.ok) {
+        const errBody = (await updateRes.json().catch(() => ({}))) as Record<string, unknown>;
+        const errCode = String(errBody.error_code || errBody.code || '').toLowerCase();
+        const errMsg = String(errBody.msg || errBody.message || errBody.error_description || '');
+
+        if (errCode === 'same_password' || /different from the old password/i.test(errMsg)) {
+          return jsonResponse(
+            { success: false, code: 'SAME_PASSWORD', message: 'รหัสเข้าใช้ใหม่ต้องไม่ซ้ำกับรหัสเดิม' },
+            400
+          );
+        }
+        if (errCode === 'weak_password') {
+          return jsonResponse(
+            {
+              success: false,
+              code: 'WEAK_PASSWORD',
+              message: 'รหัสเข้าใช้ใหม่ไม่ผ่านเกณฑ์ความปลอดภัย กรุณาตั้งให้คาดเดาได้ยากขึ้น',
+            },
+            400
+          );
+        }
+        if (
+          updateRes.status === 401 ||
+          errCode === 'session_not_found' ||
+          /session from session_id/i.test(errMsg)
+        ) {
+          return jsonResponse(
+            {
+              success: false,
+              code: 'SESSION_REVOKED',
+              message: 'เซสชันการเข้าสู่ระบบหมดอายุหรือถูกยกเลิก กรุณาเข้าสู่ระบบใหม่อีกครั้ง',
+            },
+            401
+          );
+        }
+        return jsonResponse(
+          { success: false, code: errCode || 'UPDATE_PASSWORD_FAILED', message: errMsg || 'ไม่สามารถเปลี่ยนรหัสเข้าใช้ได้' },
+          updateRes.status >= 400 && updateRes.status < 500 ? 400 : 500
+        );
+      }
+
+      const { error: dbErr } = await admin
         .from('users')
         .update({ must_change_credential: false, credential_changed_at: new Date().toISOString() })
         .eq('id', actor.id);
+      if (dbErr) {
+        return jsonResponse(
+          { success: false, message: `เปลี่ยนรหัสผ่านแล้ว แต่ไม่สามารถอัปเดตสถานะบัญชีได้: ${dbErr.message}` },
+          500
+        );
+      }
 
-      return jsonResponse({ success: true, message: 'เปลี่ยนรหัสเข้าใช้เรียบร้อยแล้ว' });
+      // Defensive verification: if current session was unexpectedly revoked, issue seamless OTP recovery hash
+      let sessionRecoveryOtpHash: string | null = null;
+      const { data: verifyData, error: verifyErr } = await admin.auth.getUser(callerToken);
+      if ((verifyErr || !verifyData?.user) && actor.auth_email) {
+        const { data: linkData } = await admin.auth.admin.generateLink({
+          type: 'magiclink',
+          email: actor.auth_email,
+        });
+        sessionRecoveryOtpHash = linkData?.properties?.hashed_token ?? null;
+      }
+
+      return jsonResponse({
+        success: true,
+        message: 'เปลี่ยนรหัสเข้าใช้เรียบร้อยแล้ว',
+        ...(sessionRecoveryOtpHash ? { session_recovery_otp_hash: sessionRecoveryOtpHash } : {}),
+      });
+    }
+
+    if (action === 'mark-credential-changed' && req.method === 'POST') {
+      const authRes = await resolveAuthenticatedActor(req, admin);
+      if (!authRes.ok) {
+        return jsonResponse(
+          { success: false, code: authRes.code, message: authRes.message },
+          authRes.status
+        );
+      }
+      const { error: dbErr } = await admin
+        .from('users')
+        .update({ must_change_credential: false, credential_changed_at: new Date().toISOString() })
+        .eq('id', authRes.actor.id);
+      if (dbErr) {
+        return jsonResponse({ success: false, message: dbErr.message }, 500);
+      }
+      return jsonResponse({ success: true });
     }
 
     if (action === 'forgot-request' && req.method === 'POST') {
@@ -161,9 +266,23 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === 'approve-reset' && req.method === 'POST') {
-      const actor = await requireAuthenticatedActor(req, admin);
-      if (!actor || !['SUPERADMIN', 'ADMIN'].includes(actor.role)) {
-        return jsonResponse({ success: false, message: 'Unauthorized' }, 403);
+      const authRes = await resolveAuthenticatedActor(req, admin);
+      if (!authRes.ok) {
+        return jsonResponse(
+          { success: false, code: authRes.code, message: authRes.message },
+          authRes.status
+        );
+      }
+      const actor = authRes.actor;
+      if (!['SUPERADMIN', 'ADMIN'].includes(actor.role)) {
+        return jsonResponse(
+          {
+            success: false,
+            code: 'FORBIDDEN_ROLE',
+            message: 'เฉพาะผู้ดูแลระบบเท่านั้นที่สามารถดำเนินการอนุมัติคำขอรีเซ็ตรหัสได้',
+          },
+          403
+        );
       }
 
       const body = await req.json();

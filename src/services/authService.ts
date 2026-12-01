@@ -1,4 +1,5 @@
 import { supabase, invokeEdgeFunction, isSupabaseConfigured } from '@/lib/supabaseClient';
+import { getAppRouterConfig } from '@/lib/routerMode';
 import type { AuthUserProfile } from '@/types/domain.types';
 
 export const setupService = {
@@ -65,15 +66,52 @@ export const authService = {
   },
 
   async changeCredential(newPassword: string) {
-    return invokeEdgeFunction<{ success: boolean; message: string }>(
-      'portal-auth',
-      '/change-credential',
-      { method: 'POST', body: { new_password: newPassword } }
-    );
+    const res = await invokeEdgeFunction<{
+      success: boolean;
+      message: string;
+      session_recovery_otp_hash?: string | null;
+    }>('portal-auth', '/change-credential', {
+      method: 'POST',
+      body: { new_password: newPassword },
+    });
+
+    // Keep the current Portal session strictly alive and synchronized after password change
+    if (res.session_recovery_otp_hash) {
+      const { error: otpErr } = await supabase.auth.verifyOtp({
+        token_hash: res.session_recovery_otp_hash,
+        type: 'magiclink',
+      });
+      if (otpErr) {
+        await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+        throw new Error('เปลี่ยนรหัสเข้าใช้แล้ว กรุณาเข้าสู่ระบบใหม่อีกครั้งด้วยรหัสผ่านใหม่');
+      }
+    } else {
+      await supabase.auth.refreshSession().catch(() => {});
+    }
+
+    const { data: verifyData, error: verifyErr } = await supabase.auth.getUser();
+    if (verifyErr || !verifyData?.user) {
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+      throw new Error('เปลี่ยนรหัสเข้าใช้แล้ว กรุณาเข้าสู่ระบบใหม่อีกครั้งด้วยรหัสผ่านใหม่');
+    }
+
+    return res;
+  },
+
+  async markCredentialChanged() {
+    return invokeEdgeFunction<{ success: boolean }>('portal-auth', '/mark-credential-changed', {
+      method: 'POST',
+      body: {},
+    });
   },
 
   async sendEmailResetLink(email: string) {
-    const redirectTo = `${window.location.origin}${window.location.pathname}#/reset-credential`;
+    const { mode, basename } = getAppRouterConfig();
+    const origin = window.location.origin.replace(/\/+$/, '');
+    const redirectTo =
+      mode === 'browser'
+        ? `${origin}${basename === '/' ? '' : basename.replace(/\/+$/, '')}/reset-credential`
+        : `${origin}${window.location.pathname}#/reset-credential`;
     const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
     if (error) throw new Error(error.message);
   },

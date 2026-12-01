@@ -39,6 +39,27 @@ export function getEdgeFunctionUrl(functionName: string, subPath = ''): string {
   return `${base}/functions/v1/${functionName}${cleanSub}`;
 }
 
+const SESSION_EXPIRED_THAI_MSG =
+  'เซสชันการเข้าสู่ระบบหมดอายุหรือถูกยกเลิก กรุณาเข้าสู่ระบบใหม่อีกครั้ง';
+
+let refreshInFlight: Promise<string | null> | null = null;
+
+async function refreshAccessTokenSingleFlight(): Promise<string | null> {
+  if (!refreshInFlight) {
+    refreshInFlight = supabase.auth
+      .refreshSession()
+      .then(({ data, error }) => {
+        if (error || !data?.session?.access_token) return null;
+        return data.session.access_token;
+      })
+      .catch(() => null)
+      .finally(() => {
+        refreshInFlight = null;
+      });
+  }
+  return refreshInFlight;
+}
+
 export async function invokeEdgeFunction<T = unknown>(
   functionName: string,
   subPath: string,
@@ -53,30 +74,56 @@ export async function invokeEdgeFunction<T = unknown>(
     throw new Error('ยังไม่ได้ตั้งค่าการเชื่อมต่อ Supabase (.env.local)');
   }
   const { method = 'POST', body, requireAuth = true, extraHeaders = {} } = options;
-  const headers: Record<string, string> = {
-    apikey: SUPABASE_PUBLISHABLE_KEY,
-    ...extraHeaders,
+
+  const executeFetch = async (accessToken: string | null) => {
+    const headers: Record<string, string> = {
+      apikey: SUPABASE_PUBLISHABLE_KEY,
+      ...extraHeaders,
+    };
+    if (body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+    }
+    if (requireAuth && accessToken) {
+      headers.Authorization = `Bearer ${accessToken}`;
+    }
+    const res = await fetch(getEdgeFunctionUrl(functionName, subPath), {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    return { res, payload };
   };
 
-  if (body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-  }
-
+  let token: string | null = null;
   if (requireAuth) {
     const { data } = await supabase.auth.getSession();
-    const token = data.session?.access_token;
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
+    token = data.session?.access_token ?? null;
+    if (!token) {
+      token = await refreshAccessTokenSingleFlight();
+    }
+    if (!token) {
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+      throw new Error(SESSION_EXPIRED_THAI_MSG);
     }
   }
 
-  const res = await fetch(getEdgeFunctionUrl(functionName, subPath), {
-    method,
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  let { res, payload } = await executeFetch(token);
 
-  const payload = await res.json().catch(() => ({}));
+  // Single-flight 401 recovery: refresh once and retry; if still 401/revoked, clear local session cleanly.
+  if (requireAuth && res.status === 401) {
+    const refreshedToken = await refreshAccessTokenSingleFlight();
+    if (refreshedToken && refreshedToken !== token) {
+      ({ res, payload } = await executeFetch(refreshedToken));
+    }
+    if (res.status === 401) {
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+      const msg =
+        (payload && (payload.message || payload.error)) || SESSION_EXPIRED_THAI_MSG;
+      throw new Error(String(msg));
+    }
+  }
+
   if (!res.ok) {
     const msg =
       (payload && (payload.message || payload.error)) ||

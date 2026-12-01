@@ -11,10 +11,11 @@ import { ThaiDatePicker, focusInvalidThaiDateInput } from '@/components/common/T
 import { UserAppDrawer } from '@/components/admin/UserAppDrawer';
 import { useScopedPermissions } from '@/hooks/useScopedPermissions';
 import { formatThaiDate, isoDateToBangkokEndOfDayIso } from '@/lib/thaiDate';
-import { createPersonnelHierarchyComparator } from '@/lib/masterDataSort';
+import { createPersonnelHierarchyComparator, flattenOrgUnitsInTreeOrder } from '@/lib/masterDataSort';
 import { formatOrgDisplay } from '@/lib/positionFormatter';
 import { useUiStore } from '@/stores/useUiStore';
 import { QUERY_KEYS } from '@/lib/queryClient';
+import type { AdminScopeLevelNo } from '@/types/database.types';
 import type { OrgFilterState } from '@/types/domain.types';
 
 export default function AppAccessPage() {
@@ -39,6 +40,8 @@ export default function AppAccessPage() {
   const [bulkAppId, setBulkAppId] = useState('');
   const [bulkRoleId, setBulkRoleId] = useState('');
   const [bulkAllowed, setBulkAllowed] = useState(true);
+  const [bulkScopeLevel, setBulkScopeLevel] = useState<AdminScopeLevelNo>(2);
+  const [bulkOrgUnitId, setBulkOrgUnitId] = useState('');
   const [bulkExpires, setBulkExpires] = useState('');
   const [bulkExpiresInvalid, setBulkExpiresInvalid] = useState(false);
   const [bulkNote, setBulkNote] = useState('');
@@ -108,6 +111,21 @@ export default function AppAccessPage() {
     [bulkTargetApp, isSuperAdmin]
   );
 
+  const bulkSelectedRole = useMemo(
+    () => bulkGrantableRoles.find((r) => r.id === bulkRoleId) ?? null,
+    [bulkGrantableRoles, bulkRoleId]
+  );
+  const bulkNeedsAdminScope =
+    bulkAllowed && (bulkSelectedRole?.role_code || '').trim().toUpperCase() === 'ADMIN';
+
+  const bulkScopeNodes = useMemo(
+    () =>
+      flattenOrgUnitsInTreeOrder(master.orgUnits, { activeOnly: true }).filter(
+        (n) => n.unit.level_no === bulkScopeLevel
+      ),
+    [master.orgUnits, bulkScopeLevel]
+  );
+
   const handleOpenBulk = () => {
     const firstApp = activeWebapps.find((w) => w.id === selectedWebappId) || activeWebapps[0];
     if (firstApp) {
@@ -118,6 +136,8 @@ export default function AppAccessPage() {
       setBulkRoleId((roles.find((r) => r.is_default_on_grant) || roles[0])?.id || '');
     }
     setBulkAllowed(true);
+    setBulkScopeLevel(2);
+    setBulkOrgUnitId('');
     setBulkExpires('');
     setBulkExpiresInvalid(false);
     setBulkNote('');
@@ -126,6 +146,13 @@ export default function AppAccessPage() {
 
   const handleConfirmBulk = async () => {
     if (!bulkAppId || !bulkRoleId || selectedUserIds.length === 0) return;
+    if (bulkNeedsAdminScope && !bulkOrgUnitId) {
+      showToast(
+        'สิทธิ์ Admin ประจำเว็บแอปบังคับต้องระบุขอบเขตการมองเห็น (สำนักงาน/กอง หรือ ส่วน/ฝ่าย)',
+        'warning'
+      );
+      return;
+    }
     const invalidDateInput = focusInvalidThaiDateInput(bulkModalRef.current);
     if (bulkExpiresInvalid || invalidDateInput) {
       showToast('วันหมดอายุสิทธิ์ (พ.ศ.) ไม่ถูกต้อง กรุณาแก้ไขให้ถูกต้องหรือล้างค่าก่อนบันทึก', 'error');
@@ -140,6 +167,8 @@ export default function AppAccessPage() {
         isAllowed: bulkAllowed,
         expiresAt: isoDateToBangkokEndOfDayIso(bulkExpires),
         note: bulkNote.trim() || null,
+        scopeLevelNo: bulkNeedsAdminScope ? bulkScopeLevel : null,
+        orgUnitId: bulkNeedsAdminScope ? bulkOrgUnitId : null,
       });
       showToast(`อัปเดตสิทธิ์เข้าถึงเว็บแอปสำเร็จ ${count} บัญชี`, 'success');
       setSelectedUserIds([]);
@@ -302,6 +331,9 @@ export default function AppAccessPage() {
                           );
                         }
                         const perm = permLookup.get(`${u.id}::${app.id}`);
+                        const isScopedAdmin =
+                          Boolean(perm?.is_allowed) &&
+                          (perm?.role_code || '').trim().toUpperCase() === 'ADMIN';
                         return (
                           <td key={app.id} className="px-3 py-3 text-center">
                             {perm && perm.is_allowed ? (
@@ -312,6 +344,20 @@ export default function AppAccessPage() {
                                 >
                                   {perm.role_name_th}
                                 </span>
+                                {isScopedAdmin && (
+                                  perm.scope_org_unit_name ? (
+                                    <span
+                                      className="inline-block max-w-[160px] truncate px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-200 dark:border-amber-800"
+                                      title={`${perm.scope_level_no === 2 ? 'สำนักงาน/กอง' : 'ส่วน/ฝ่าย'}: ${perm.scope_org_unit_name}`}
+                                    >
+                                      {perm.scope_level_no === 2 ? 'กอง:' : 'ฝ่าย:'} {perm.scope_org_unit_name}
+                                    </span>
+                                  ) : (
+                                    <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800">
+                                      ยังไม่ระบุขอบเขต
+                                    </span>
+                                  )
+                                )}
                                 {perm.expires_at && (
                                   <span className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold">
                                     หมดอายุ {formatThaiDate(perm.expires_at, 'short')}
@@ -349,6 +395,7 @@ export default function AppAccessPage() {
         user={drawerUser}
         webapps={activeWebapps}
         existingPermissions={matrix}
+        orgUnits={master.orgUnits}
         onClose={() => setDrawerUser(null)}
         onSaved={() => void qc.invalidateQueries({ queryKey: ['app-access'] })}
       />
@@ -433,6 +480,62 @@ export default function AppAccessPage() {
               ปิดสิทธิ์ใช้งาน
             </label>
           </div>
+          {bulkNeedsAdminScope && (
+            <div className="rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 p-3.5 space-y-2.5">
+              <label className="block text-xs font-bold text-amber-900 dark:text-amber-200">
+                <i className="fa-solid fa-sitemap mr-1.5" />
+                ขอบเขตการมองเห็นของ Admin ในเว็บแอปนี้ *
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBulkScopeLevel(2);
+                    setBulkOrgUnitId('');
+                  }}
+                  className={`py-2 px-3 rounded-xl text-xs font-bold border transition ${
+                    bulkScopeLevel === 2
+                      ? 'bg-[#00744B] text-white border-[#00744B]'
+                      : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700'
+                  }`}
+                >
+                  สำนักงาน/กอง (Lv2)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBulkScopeLevel(3);
+                    setBulkOrgUnitId('');
+                  }}
+                  className={`py-2 px-3 rounded-xl text-xs font-bold border transition ${
+                    bulkScopeLevel === 3
+                      ? 'bg-[#00744B] text-white border-[#00744B]'
+                      : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700'
+                  }`}
+                >
+                  ส่วน/ฝ่าย (Lv3)
+                </button>
+              </div>
+              <select
+                className="bma-input text-sm"
+                value={bulkOrgUnitId}
+                onChange={(e) => setBulkOrgUnitId(e.target.value)}
+              >
+                <option value="">
+                  -- เลือก{bulkScopeLevel === 2 ? 'สำนักงาน/กอง' : 'ส่วน/ฝ่าย'}ที่ดูแล --
+                </option>
+                {bulkScopeNodes.map(({ unit: u, parentName }) => {
+                  const label =
+                    bulkScopeLevel === 3 && parentName ? `${u.name_th} (${parentName})` : u.name_th;
+                  return (
+                    <option key={u.id} value={u.id}>
+                      {label}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+          )}
           <div>
             <label className="bma-label">วันหมดอายุสิทธิ์ (พ.ศ. — เว้นว่าง = ถาวร)</label>
             <ThaiDatePicker

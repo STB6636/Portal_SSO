@@ -172,7 +172,10 @@ export default function MainAppPage() {
         icon: app.icon || 'fa-window-maximize',
         iconUrl: sanitizeImageUrl(app.icon_url),
         accent: app.color || '#10B981',
-        roleLabel: app.role_name_th,
+        roleLabel:
+          (app.role_code || '').toUpperCase() === 'ADMIN' && app.scope_org_unit_name
+            ? `${app.role_name_th} · ${app.scope_org_unit_name}`
+            : app.role_name_th,
         roleColor: app.role_color || app.color || '#00744B',
         status: app.status,
         expiresAt: app.expires_at,

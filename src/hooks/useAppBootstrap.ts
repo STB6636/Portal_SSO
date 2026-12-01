@@ -22,7 +22,39 @@ export function useAppBootstrap() {
         const { data: sessionData } = await supabase.auth.getSession();
         let profile = null;
         if (sessionData.session) {
-          profile = await authService.getMyProfile();
+          // Verify that the cached localStorage JWT still maps to an active row in auth.sessions
+          // (prevents Zombie Sessions from persisting across page reloads).
+          const { data: userCheck, error: userErr } = await supabase.auth.getUser();
+          let sessionValid = Boolean(!userErr && userCheck?.user);
+
+          if (!sessionValid && userErr) {
+            const errStatus = (userErr as { status?: number }).status;
+            const errCode = String((userErr as { code?: string }).code || '').toLowerCase();
+            const errMsg = String(userErr.message || '');
+            const isAuthInvalid =
+              errStatus === 401 ||
+              errStatus === 403 ||
+              errCode === 'session_not_found' ||
+              /session from session_id|session_not_found|invalid.*jwt|jwt expired/i.test(errMsg);
+
+            if (isAuthInvalid) {
+              const { data: refreshed, error: refreshErr } = await supabase.auth.refreshSession();
+              if (!refreshErr && refreshed.session) {
+                const recheck = await supabase.auth.getUser();
+                sessionValid = Boolean(!recheck.error && recheck.data?.user);
+              }
+              if (!sessionValid) {
+                await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+              }
+            } else {
+              // Transient network offline error — keep existing session attempt
+              sessionValid = true;
+            }
+          }
+
+          if (sessionValid) {
+            profile = await authService.getMyProfile();
+          }
         }
         if (active) {
           setBootstrapState({ initialized: true, systemHasUsers: hasUsers, user: profile });

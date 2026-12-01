@@ -22,6 +22,9 @@ export interface AppAccessMatrixRow {
   is_allowed: boolean;
   expires_at: string | null;
   note: string | null;
+  scope_level_no?: 2 | 3 | null;
+  scope_org_unit_id?: string | null;
+  scope_org_unit_name?: string | null;
   updated_at: string;
 }
 
@@ -41,6 +44,8 @@ export const appAccessService = {
     isAllowed: boolean;
     expiresAt?: string | null;
     note?: string | null;
+    scopeLevelNo?: 2 | 3 | null;
+    orgUnitId?: string | null;
   }): Promise<number> {
     const { data, error } = await supabase.rpc('fn_bulk_grant_webapp_access', {
       p_webapp_id: params.webappId,
@@ -49,6 +54,8 @@ export const appAccessService = {
       p_is_allowed: params.isAllowed,
       p_expires_at: params.expiresAt || null,
       p_note: params.note || null,
+      p_scope_level_no: params.scopeLevelNo ?? null,
+      p_org_unit_id: params.orgUnitId || null,
     });
     if (error) throw new Error(error.message);
     return Number(data ?? 0);

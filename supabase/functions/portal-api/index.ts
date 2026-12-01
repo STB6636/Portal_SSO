@@ -1,9 +1,11 @@
 import { handleCorsPreflight, jsonResponse } from '../_shared/cors.ts';
 import {
   createAdminClient,
-  requireAuthenticatedActor,
+  resolveAuthenticatedActor,
+  resolvePerAppAdminScope,
   resolveUserAdminScope,
   type AuthenticatedActor,
+  type AuthenticatedAdminScope,
 } from '../_shared/auth.ts';
 import { sha256Hex } from '../_shared/crypto.ts';
 
@@ -17,6 +19,69 @@ interface ResolvedWebapp {
 
 type AdminClient = ReturnType<typeof createAdminClient>;
 
+interface ResolvedAppPermission {
+  role_code: string;
+  role_name_th: string;
+  hierarchy_level: number;
+  admin_scope: AuthenticatedAdminScope | null;
+}
+
+async function resolveActiveAppPermissionForUser(
+  admin: AdminClient,
+  userId: string,
+  portalRole: string,
+  portalAdminScope: AuthenticatedAdminScope | null,
+  webappId: string
+): Promise<ResolvedAppPermission | null> {
+  if (portalRole === 'SUPERADMIN') {
+    const { data: topRole } = await admin
+      .from('webapp_roles')
+      .select('role_code, role_name_th, hierarchy_level')
+      .eq('webapp_id', webappId)
+      .eq('is_active', true)
+      .order('is_app_admin', { ascending: false })
+      .order('hierarchy_level', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    return {
+      role_code: topRole?.role_code || 'SUPERADMIN',
+      role_name_th: topRole?.role_name_th || 'SuperAdmin',
+      hierarchy_level: topRole?.hierarchy_level ?? 90,
+      admin_scope: null,
+    };
+  }
+
+  const { data: perm } = await admin
+    .from('user_app_permissions')
+    .select(
+      'is_allowed, expires_at, scope_level_no, org_unit_id, webapp_roles(role_code, role_name_th, hierarchy_level, is_active)'
+    )
+    .eq('user_id', userId)
+    .eq('webapp_id', webappId)
+    .maybeSingle();
+
+  if (!perm?.is_allowed) return null;
+  if (perm.expires_at && new Date(perm.expires_at).getTime() <= Date.now()) return null;
+
+  const roleObj = Array.isArray(perm.webapp_roles) ? perm.webapp_roles[0] : perm.webapp_roles;
+  if (!roleObj || roleObj.is_active === false) return null;
+
+  const appAdminScope = await resolvePerAppAdminScope(
+    admin,
+    roleObj.role_code,
+    perm.scope_level_no as number | null,
+    perm.org_unit_id as string | null,
+    portalAdminScope
+  );
+
+  return {
+    role_code: roleObj.role_code,
+    role_name_th: roleObj.role_name_th,
+    hierarchy_level: Number(roleObj.hierarchy_level ?? 0),
+    admin_scope: appAdminScope,
+  };
+}
+
 async function getActiveAppHierarchyLevel(
   admin: AdminClient,
   actor: AuthenticatedActor | null,
@@ -24,17 +89,14 @@ async function getActiveAppHierarchyLevel(
 ): Promise<number> {
   if (!actor) return 0;
   if (actor.role === 'SUPERADMIN') return 99;
-  const { data: perm } = await admin
-    .from('user_app_permissions')
-    .select('is_allowed, expires_at, webapp_roles(hierarchy_level, is_active)')
-    .eq('user_id', actor.id)
-    .eq('webapp_id', webappId)
-    .maybeSingle();
-  if (!perm?.is_allowed) return 0;
-  if (perm.expires_at && new Date(perm.expires_at).getTime() <= Date.now()) return 0;
-  const roleObj = Array.isArray(perm.webapp_roles) ? perm.webapp_roles[0] : perm.webapp_roles;
-  if (!roleObj || roleObj.is_active === false) return 0;
-  return Number(roleObj.hierarchy_level ?? 0);
+  const resolved = await resolveActiveAppPermissionForUser(
+    admin,
+    actor.id,
+    actor.role,
+    actor.admin_scope,
+    webappId
+  );
+  return resolved?.hierarchy_level ?? 0;
 }
 
 async function hasActiveAppPermission(
@@ -42,16 +104,8 @@ async function hasActiveAppPermission(
   actor: AuthenticatedActor,
   webappId: string
 ): Promise<boolean> {
-  if (actor.role === 'SUPERADMIN') return true;
-  const { data: perm } = await admin
-    .from('user_app_permissions')
-    .select('is_allowed, expires_at')
-    .eq('user_id', actor.id)
-    .eq('webapp_id', webappId)
-    .maybeSingle();
-  if (!perm?.is_allowed) return false;
-  if (perm.expires_at && new Date(perm.expires_at).getTime() <= Date.now()) return false;
-  return true;
+  const level = await getActiveAppHierarchyLevel(admin, actor, webappId);
+  return level > 0;
 }
 
 /**
@@ -67,29 +121,49 @@ async function resolveModeBActor(
   if (app.mode === 'A') {
     return { actor: null, errorResponse: null };
   }
-  const actor = await requireAuthenticatedActor(req, admin);
-  if (!actor) {
+  const authRes = await resolveAuthenticatedActor(req, admin);
+  if (!authRes.ok) {
     return {
       actor: null,
       errorResponse: jsonResponse(
-        { success: false, message: 'Unauthorized: Mode B requests require a valid Bearer JWT' },
-        401
+        { success: false, code: authRes.code, message: authRes.message },
+        authRes.status
       ),
     };
   }
-  if (requireAppAccess) {
-    const allowed = await hasActiveAppPermission(admin, actor, app.id);
-    if (!allowed) {
-      return {
-        actor: null,
-        errorResponse: jsonResponse(
-          { success: false, message: 'Forbidden: User does not have active access to this webapp' },
-          403
-        ),
-      };
-    }
+  const baseActor = authRes.actor;
+  const appPerm = await resolveActiveAppPermissionForUser(
+    admin,
+    baseActor.id,
+    baseActor.role,
+    baseActor.admin_scope,
+    app.id
+  );
+  if (requireAppAccess && !appPerm) {
+    return {
+      actor: null,
+      errorResponse: jsonResponse(
+        {
+          success: false,
+          code: 'NO_APP_ACCESS',
+          message: 'Forbidden: User does not have active access to this webapp',
+        },
+        403
+      ),
+    };
   }
-  return { actor, errorResponse: null };
+
+  // Project effective per-app role & admin_scope onto the Mode B actor for scoped directory queries
+  const effectiveActor: AuthenticatedActor =
+    baseActor.role === 'SUPERADMIN'
+      ? baseActor
+      : appPerm && appPerm.hierarchy_level >= 90
+        ? { ...baseActor, role: 'SUPERADMIN', admin_scope: null }
+        : appPerm && appPerm.hierarchy_level >= 50
+          ? { ...baseActor, role: 'ADMIN', admin_scope: appPerm.admin_scope }
+          : { ...baseActor, role: 'USER', admin_scope: null };
+
+  return { actor: effectiveActor, errorResponse: null };
 }
 
 function applyActorScopeToQuery<T extends { eq: (col: string, val: string) => T }>(
@@ -244,93 +318,136 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({ success: false, message: 'Missing ssoToken' }, 400);
       }
       const tokenHash = await sha256Hex(rawToken);
+      const nowIso = new Date().toISOString();
+      // Atomic single-use token consumption (prevents TOCTOU replay)
       const { data: tok } = await admin
         .from('security_tokens')
-        .select('*')
+        .update({ used_at: nowIso })
         .eq('token_type', 'SSO_HANDSHAKE')
         .eq('token_hash', tokenHash)
         .eq('webapp_id', app.id)
         .is('used_at', null)
-        .gt('expires_at', new Date().toISOString())
+        .gt('expires_at', nowIso)
+        .select('*')
         .maybeSingle();
 
       if (!tok) {
-        return jsonResponse({ success: false, message: 'SSO Token ไม่ถูกต้อง ถูกใช้ไปแล้ว หรือหมดอายุ' }, 401);
+        return jsonResponse(
+          { success: false, code: 'INVALID_SSO_TOKEN', message: 'SSO Token ไม่ถูกต้อง ถูกใช้ไปแล้ว หรือหมดอายุ' },
+          401
+        );
       }
-
-      await admin.from('security_tokens').update({ used_at: new Date().toISOString() }).eq('id', tok.id);
 
       const { data: u } = await admin
         .from('users')
         .select('id, username, email, auth_email, role, status, personnel_id, must_change_credential')
         .eq('id', tok.user_id)
         .single();
-      const [personRes, adminScope] = await Promise.all([
-        u?.personnel_id
+      if (!u || u.status !== 'ACTIVE') {
+        return jsonResponse(
+          { success: false, code: 'ACCOUNT_INACTIVE', message: 'บัญชีผู้ใช้งานถูกระงับหรือไม่พร้อมใช้งาน' },
+          403
+        );
+      }
+
+      const [personRes, portalAdminScope] = await Promise.all([
+        u.personnel_id
           ? admin.from('v_personnel_directory').select('*').eq('id', u.personnel_id).maybeSingle()
           : Promise.resolve({ data: null }),
-        u?.id && u?.role
-          ? resolveUserAdminScope(admin, u.id, u.role)
-          : Promise.resolve(null),
+        resolveUserAdminScope(admin, u.id, u.role),
       ]);
-      const person = personRes.data;
+      const person = personRes.data as Record<string, unknown> | null;
+      if (person && person.allows_account_provision === false) {
+        return jsonResponse(
+          { success: false, code: 'STATUS_BLOCKED', message: 'สถานะบุคลากรไม่อนุญาตให้เข้าใช้งาน SSO' },
+          403
+        );
+      }
+
+      const liveAppPerm = await resolveActiveAppPermissionForUser(
+        admin,
+        u.id,
+        u.role,
+        portalAdminScope,
+        app.id
+      );
+      if (!liveAppPerm) {
+        return jsonResponse(
+          { success: false, code: 'NO_APP_ACCESS', message: 'คุณไม่มีสิทธิ์เข้าใช้งานเว็บแอปย่อยนี้' },
+          403
+        );
+      }
 
       let otpHash: string | null = null;
-      if (route === '/sso/exchange' && u?.auth_email) {
-        const { data: linkData } = await admin.auth.admin.generateLink({ type: 'magiclink', email: u.auth_email });
+      if (route === '/sso/exchange') {
+        if (!u.auth_email) {
+          return jsonResponse(
+            { success: false, code: 'MISSING_AUTH_EMAIL', message: 'ไม่พบอีเมลยืนยันตัวตนของบัญชีนี้ในระบบ' },
+            500
+          );
+        }
+        const { data: linkData, error: linkErr } = await admin.auth.admin.generateLink({
+          type: 'magiclink',
+          email: u.auth_email,
+        });
         otpHash = linkData?.properties?.hashed_token ?? null;
+        if (linkErr || !otpHash) {
+          return jsonResponse(
+            {
+              success: false,
+              code: 'SSO_OTP_GENERATION_FAILED',
+              message: `ไม่สามารถสร้างโทเคนเซสชัน SSO ได้: ${linkErr?.message || 'missing hashed_token'}`,
+            },
+            500
+          );
+        }
       }
 
       return jsonResponse({
         success: true,
         user: {
-          id: u?.id,
-          username: u?.username,
-          email: u?.email,
-          role: u?.role,
-          status: u?.status,
-          personnel_id: u?.personnel_id ?? null,
-          must_change_credential: Boolean(u?.must_change_credential),
-          admin_scope: adminScope,
+          id: u.id,
+          username: u.username,
+          email: u.email,
+          role: u.role,
+          status: u.status,
+          personnel_id: u.personnel_id ?? null,
+          must_change_credential: Boolean(u.must_change_credential),
+          admin_scope: portalAdminScope,
         },
-        personnel: sanitizePersonnelByScopes(person as Record<string, unknown> | null, app.scopes),
-        app_permission: tok.payload?.app_permission ?? null,
+        personnel: sanitizePersonnelByScopes(person, app.scopes),
+        app_permission: liveAppPerm,
         ...(route === '/sso/exchange' ? { otp_hash: otpHash } : {}),
       });
     }
 
     // 4. GET /me (Mode B Bearer JWT)
     if (req.method === 'GET' && route === '/me') {
-      const actor = await requireAuthenticatedActor(req, admin);
-      if (!actor) return jsonResponse({ success: false, message: 'Unauthorized' }, 401);
-      const { data: person } = actor.personnel_id
-        ? await admin.from('v_personnel_directory').select('*').eq('id', actor.personnel_id).maybeSingle()
-        : { data: null };
-      const { data: perm } = await admin
-        .from('user_app_permissions')
-        .select('is_allowed, expires_at, webapp_roles(role_code, role_name_th, hierarchy_level)')
-        .eq('user_id', actor.id)
-        .eq('webapp_id', app.id)
-        .maybeSingle();
-      const permActive = Boolean(
-        perm?.is_allowed && (!perm.expires_at || new Date(perm.expires_at).getTime() > Date.now())
-      );
-      let resolvedAppPerm = permActive ? perm?.webapp_roles ?? null : null;
-      if (!resolvedAppPerm && actor.role === 'SUPERADMIN') {
-        const { data: topRole } = await admin
-          .from('webapp_roles')
-          .select('role_code, role_name_th, hierarchy_level')
-          .eq('webapp_id', app.id)
-          .eq('is_active', true)
-          .order('is_app_admin', { ascending: false })
-          .order('hierarchy_level', { ascending: false })
-          .limit(1)
-          .maybeSingle();
-        resolvedAppPerm = topRole ?? null;
+      const authRes = await resolveAuthenticatedActor(req, admin);
+      if (!authRes.ok) {
+        return jsonResponse(
+          { success: false, code: authRes.code, message: authRes.message },
+          authRes.status
+        );
       }
+      const actor = authRes.actor;
+      const [{ data: person }, resolvedAppPerm] = await Promise.all([
+        actor.personnel_id
+          ? admin.from('v_personnel_directory').select('*').eq('id', actor.personnel_id).maybeSingle()
+          : Promise.resolve({ data: null }),
+        resolveActiveAppPermissionForUser(admin, actor.id, actor.role, actor.admin_scope, app.id),
+      ]);
+
       return jsonResponse({
         success: true,
-        user: actor,
+        user: {
+          id: actor.id,
+          role: actor.role,
+          status: actor.status,
+          personnel_id: actor.personnel_id,
+          must_change_credential: actor.must_change_credential,
+          admin_scope: actor.admin_scope,
+        },
         personnel: sanitizePersonnelByScopes(person as Record<string, unknown> | null, app.scopes),
         app_permission: resolvedAppPerm,
       });

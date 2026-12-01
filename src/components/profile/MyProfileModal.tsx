@@ -177,7 +177,10 @@ export function MyProfileContent({
       await authService.changeCredential(newPassword);
       setNewPassword('');
       setConfirmPassword('');
-      showToast('เปลี่ยนรหัสเข้าใช้เรียบร้อยแล้ว', 'success');
+      showToast(
+        'เปลี่ยนรหัสเข้าใช้เรียบร้อยแล้ว (หากเปิดเว็บแอปย่อยในแท็บอื่นค้างไว้ กรุณาเปิดใหม่จากหน้า Portal)',
+        'success'
+      );
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'เปลี่ยนรหัสเข้าใช้ไม่สำเร็จ', 'error');
     } finally {

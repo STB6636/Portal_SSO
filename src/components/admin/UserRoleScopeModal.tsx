@@ -148,6 +148,20 @@ export function UserRoleScopeModal({
                 </p>
               )}
             </div>
+
+            <div className="rounded-xl bg-sky-50/90 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 px-3 py-2.5 text-[11px] text-sky-900 dark:text-sky-200 flex items-start gap-2">
+              <i className="fa-solid fa-circle-info mt-0.5 text-sky-600 dark:text-sky-400 shrink-0" />
+              <div className="leading-relaxed">
+                <strong>หมายเหตุเรื่องเว็บแอปย่อย:</strong> สิทธิ์ <code className="font-mono font-bold">ADMIN</code> ใน Portal SSO ใช้สำหรับจัดการทะเบียนบุคลากรและผู้ใช้ในสังกัดเท่านั้น <strong>ไม่ได้เปิดสิทธิ์เข้าเว็บแอปย่อยให้อัตโนมัติ</strong> หากต้องการให้เข้าใช้งานระบบย่อย (เช่น Vehicle App) กรุณาไปกำหนดสิทธิ์รายแอปและขอบเขตการมองเห็นที่หน้า{' '}
+                <Link
+                  to="/admin/app-access"
+                  onClick={onClose}
+                  className="underline font-bold text-[#00744B] dark:text-emerald-400"
+                >
+                  กำหนดสิทธิ์เข้าถึงเว็บแอปย่อย
+                </Link>
+              </div>
+            </div>
           </div>
         )}
 

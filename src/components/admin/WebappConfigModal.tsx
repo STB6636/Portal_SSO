@@ -40,32 +40,69 @@ type RoleDraft = {
   is_active: boolean;
 };
 
-const DEFAULT_ROLES: RoleDraft[] = [
+const STANDARD_ROLES: RoleDraft[] = [
   {
-    role_code: 'USER',
-    role_name_th: 'ผู้ใช้งานทั่วไป',
-    description: 'สิทธิ์เริ่มต้นเมื่อเปิดใช้งานระบบย่อย',
-    hierarchy_level: 1,
-    color_hex: '#00744B',
-    is_default_on_grant: true,
-    is_app_admin: false,
-    allow_scoped_admin_grant: true,
-    sort_order: 1,
-    is_active: true,
-  },
-  {
-    role_code: 'APP_ADMIN',
-    role_name_th: 'ผู้ดูแลระบบย่อย',
-    description: 'สิทธิ์จัดการตั้งค่าทั้งหมดของเว็บแอปย่อยนี้',
-    hierarchy_level: 99,
+    role_code: 'SUPERADMIN',
+    role_name_th: 'SuperAdmin',
+    description: 'ผู้ดูแลระบบย่อยระดับสูงสุด เห็นและจัดการได้ทุกหน่วยงานในแอปนี้',
+    hierarchy_level: 90,
     color_hex: '#BE123C',
     is_default_on_grant: false,
     is_app_admin: true,
     allow_scoped_admin_grant: false,
-    sort_order: 99,
+    sort_order: 1,
+    is_active: true,
+  },
+  {
+    role_code: 'ADMIN',
+    role_name_th: 'Admin',
+    description: 'ผู้ดูแลระบบย่อยตามขอบเขตการมองเห็น (สำนักงาน/กอง หรือ ส่วน/ฝ่าย)',
+    hierarchy_level: 50,
+    color_hex: '#D97706',
+    is_default_on_grant: false,
+    is_app_admin: false,
+    allow_scoped_admin_grant: false,
+    sort_order: 2,
+    is_active: true,
+  },
+  {
+    role_code: 'USER',
+    role_name_th: 'User',
+    description: 'ผู้ใช้งานทั่วไปของเว็บแอปย่อย (อำนาจการกระทำกำหนดเพิ่มเติมในแอปย่อย)',
+    hierarchy_level: 10,
+    color_hex: '#00744B',
+    is_default_on_grant: true,
+    is_app_admin: false,
+    allow_scoped_admin_grant: true,
+    sort_order: 3,
     is_active: true,
   },
 ];
+
+function normalizeToStandardThreeRoles(existing?: WebappRoleRow[] | null): RoleDraft[] {
+  const byCode = new Map<string, WebappRoleRow>();
+  for (const r of existing ?? []) {
+    byCode.set((r.role_code || '').trim().toUpperCase(), r);
+  }
+  return STANDARD_ROLES.map((std) => {
+    const matched = byCode.get(std.role_code);
+    if (!matched) return { ...std };
+    return {
+      id: matched.id,
+      role_code: std.role_code,
+      role_name_th: matched.role_name_th || std.role_name_th,
+      description: matched.description ?? std.description,
+      hierarchy_level: std.hierarchy_level,
+      color_hex: matched.color_hex || std.color_hex,
+      is_default_on_grant: std.role_code === 'USER',
+      is_app_admin: std.role_code === 'SUPERADMIN',
+      allow_scoped_admin_grant:
+        std.role_code === 'USER' ? matched.allow_scoped_admin_grant !== false : false,
+      sort_order: std.sort_order,
+      is_active: true,
+    };
+  });
+}
 
 export function WebappConfigModal({ open, webapp, onClose, onSaved }: WebappConfigModalProps) {
   const showToast = useUiStore((s) => s.showToast);
@@ -91,7 +128,7 @@ export function WebappConfigModal({ open, webapp, onClose, onSaved }: WebappConf
   const [status, setStatus] = useState<WebappStatus>('ACTIVE');
   const [autoGrant, setAutoGrant] = useState(false);
   const [sortOrder, setSortOrder] = useState(0);
-  const [roles, setRoles] = useState<RoleDraft[]>(DEFAULT_ROLES);
+  const [roles, setRoles] = useState<RoleDraft[]>(STANDARD_ROLES);
   const [selectedScopes, setSelectedScopes] = useState<string[]>([]);
   const [originsText, setOriginsText] = useState('');
 
@@ -118,21 +155,7 @@ export function WebappConfigModal({ open, webapp, onClose, onSaved }: WebappConf
       setStatus(webapp.status);
       setAutoGrant(Boolean(webapp.auto_grant_on_provision));
       setSortOrder(webapp.sort_order ?? 0);
-      setRoles(
-        (webapp.roles && webapp.roles.length > 0 ? webapp.roles : DEFAULT_ROLES).map((r, idx) => ({
-          id: 'id' in r ? r.id : undefined,
-          role_code: r.role_code,
-          role_name_th: r.role_name_th,
-          description: r.description || '',
-          hierarchy_level: r.hierarchy_level ?? idx + 1,
-          color_hex: r.color_hex || '#00744B',
-          is_default_on_grant: Boolean(r.is_default_on_grant),
-          is_app_admin: Boolean(r.is_app_admin),
-          allow_scoped_admin_grant: r.allow_scoped_admin_grant !== false,
-          sort_order: r.sort_order ?? idx + 1,
-          is_active: r.is_active !== false,
-        }))
-      );
+      setRoles(normalizeToStandardThreeRoles(webapp.roles));
       setSelectedScopes(webapp.scopes || []);
       setOriginsText((webapp.allowed_origins || []).join('\n'));
     } else {
@@ -147,7 +170,7 @@ export function WebappConfigModal({ open, webapp, onClose, onSaved }: WebappConf
       setStatus('ACTIVE');
       setAutoGrant(false);
       setSortOrder(0);
-      setRoles(DEFAULT_ROLES);
+      setRoles(normalizeToStandardThreeRoles(null));
       setSelectedScopes(['permission:read', 'personnel:read']);
       setOriginsText('');
     }
@@ -330,7 +353,7 @@ export function WebappConfigModal({ open, webapp, onClose, onSaved }: WebappConf
       open={open}
       onClose={handleCancelClose}
       title={webapp ? `ตั้งค่าเว็บแอป: ${webapp.name}` : 'ลงทะเบียนเว็บแอปย่อยใหม่'}
-      subtitle="นิยามข้อมูลแอป ระดับสิทธิ์ไม่จำกัดขั้น API Scopes และ Allowed Origins"
+      subtitle="นิยามข้อมูลแอป มาตรฐาน 3 ระดับสิทธิ์ (SuperAdmin / Admin / User) API Scopes และ Allowed Origins"
       icon="fa-window-restore"
       maxWidthClass="max-w-4xl"
       footer={
@@ -550,60 +573,42 @@ export function WebappConfigModal({ open, webapp, onClose, onSaved }: WebappConf
         </div>
       )}
 
-      {/* TAB 2: Unlimited Custom Roles */}
+      {/* TAB 2: Standard 3-Role Model (Locked) */}
       {tab === 2 && (
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs text-slate-500">
-              แต่ละเว็บแอปสามารถมีจำนวนขั้นและชื่อสิทธิ์แตกต่างกันได้อย่างอิสระ (เช่น 2 ขั้น, 4 ขั้น หรือ 6 ขั้น)
-            </p>
-            <button
-              type="button"
-              onClick={() =>
-                setRoles((prev) => [
-                  ...prev,
-                  {
-                    role_code: `ROLE_${prev.length + 1}`,
-                    role_name_th: `ระดับสิทธิ์ที่ ${prev.length + 1}`,
-                    description: '',
-                    hierarchy_level: prev.length + 1,
-                    color_hex: '#0284C7',
-                    is_default_on_grant: false,
-                    is_app_admin: false,
-                    allow_scoped_admin_grant: true,
-                    sort_order: prev.length + 1,
-                    is_active: true,
-                  },
-                ])
-              }
-              className="bma-btn-primary text-xs py-1.5"
-            >
-              <i className="fa-solid fa-plus mr-1.5" />
-              เพิ่มระดับสิทธิ์ใหม่
-            </button>
+          <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 p-3 text-xs text-emerald-900 dark:text-emerald-200 flex items-start gap-2.5">
+            <i className="fa-solid fa-shield-halved mt-0.5 text-[#00744B] dark:text-emerald-400 shrink-0" />
+            <div className="space-y-0.5 leading-relaxed">
+              <div className="font-bold">
+                มาตรฐานระดับสิทธิ์ 3 ระดับสำหรับทุกเว็บแอปย่อย (SuperAdmin · Admin · User)
+              </div>
+              <p className="text-[11px] text-emerald-800/90 dark:text-emerald-300/90">
+                Portal SSO ล็อกมาตรฐาน 3 บทบาทหลักและขอบเขตการมองเห็นของ <strong>Admin (สำนักงาน/กอง หรือ ส่วน/ฝ่าย)</strong> ให้เป็นเอกภาพทุกแอปย่อย ส่วนอำนาจการกระทำ/ฟีเจอร์ย่อย (เช่น เพิ่ม/แก้ไข/อนุมัติ) ให้ไปกำหนดเพิ่มเติมภายในแต่ละเว็บแอปย่อยเอง
+              </p>
+            </div>
           </div>
 
           <div className="space-y-2.5">
             {roles.map((r, idx) => (
               <div
-                key={r.id || idx}
+                key={r.role_code}
                 className="rounded-xl border border-slate-200 dark:border-slate-700 p-3 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5"
               >
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                   <div className="sm:col-span-3">
-                    <label className="text-[11px] font-bold text-slate-500">Role Code *</label>
+                    <label className="text-[11px] font-bold text-slate-500 flex items-center gap-1">
+                      Role Code
+                      <i className="fa-solid fa-lock text-[9px] text-slate-400" title="มาตรฐานระบบ (ล็อก)" />
+                    </label>
                     <input
-                      className="bma-input text-xs font-mono uppercase py-1.5"
+                      readOnly
+                      disabled
+                      className="bma-input text-xs font-mono uppercase py-1.5 bg-slate-100 dark:bg-slate-900/70 text-slate-600 dark:text-slate-300 cursor-not-allowed"
                       value={r.role_code}
-                      onChange={(e) =>
-                        setRoles((prev) =>
-                          prev.map((x, i) => (i === idx ? { ...x, role_code: e.target.value } : x))
-                        )
-                      }
                     />
                   </div>
-                  <div className="sm:col-span-4">
-                    <label className="text-[11px] font-bold text-slate-500">ชื่อภาษาไทย *</label>
+                  <div className="sm:col-span-5">
+                    <label className="text-[11px] font-bold text-slate-500">ชื่อแสดงผล *</label>
                     <input
                       className="bma-input text-xs py-1.5"
                       value={r.role_name_th}
@@ -618,15 +623,10 @@ export function WebappConfigModal({ open, webapp, onClose, onSaved }: WebappConf
                     <label className="text-[11px] font-bold text-slate-500">ลำดับขั้น</label>
                     <input
                       type="number"
-                      className="bma-input text-xs py-1.5"
+                      readOnly
+                      disabled
+                      className="bma-input text-xs py-1.5 bg-slate-100 dark:bg-slate-900/70 text-slate-600 dark:text-slate-300 cursor-not-allowed"
                       value={r.hierarchy_level}
-                      onChange={(e) =>
-                        setRoles((prev) =>
-                          prev.map((x, i) =>
-                            i === idx ? { ...x, hierarchy_level: Number(e.target.value) } : x
-                          )
-                        )
-                      }
                     />
                   </div>
                   <div className="sm:col-span-2">
@@ -641,16 +641,6 @@ export function WebappConfigModal({ open, webapp, onClose, onSaved }: WebappConf
                         )
                       }
                     />
-                  </div>
-                  <div className="sm:col-span-1 flex items-end justify-end">
-                    <button
-                      type="button"
-                      onClick={() => setRoles((prev) => prev.filter((_, i) => i !== idx))}
-                      className="w-8 h-8 rounded-lg text-rose-500 hover:bg-rose-100 dark:hover:bg-rose-950 flex items-center justify-center"
-                      title="ลบระดับสิทธิ์นี้"
-                    >
-                      <i className="fa-solid fa-trash-can text-xs" />
-                    </button>
                   </div>
                 </div>
 
@@ -668,48 +658,41 @@ export function WebappConfigModal({ open, webapp, onClose, onSaved }: WebappConf
                   />
                 </div>
 
-                <div className="flex flex-wrap items-center gap-4 text-xs pt-1">
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={r.is_default_on_grant}
-                      onChange={(e) =>
-                        setRoles((prev) =>
-                          prev.map((x, i) => ({
-                            ...x,
-                            is_default_on_grant: i === idx ? e.target.checked : false,
-                          }))
-                        )
-                      }
-                    />
-                    ค่าเริ่มต้น (Default)
-                  </label>
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={r.is_app_admin}
-                      onChange={(e) =>
-                        setRoles((prev) =>
-                          prev.map((x, i) => (i === idx ? { ...x, is_app_admin: e.target.checked } : x))
-                        )
-                      }
-                    />
-                    ผู้ดูแลแอป (App Admin)
-                  </label>
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={r.allow_scoped_admin_grant}
-                      onChange={(e) =>
-                        setRoles((prev) =>
-                          prev.map((x, i) =>
-                            i === idx ? { ...x, allow_scoped_admin_grant: e.target.checked } : x
-                          )
-                        )
-                      }
-                    />
-                    อนุญาตให้ Scoped Admin มอบสิทธิ์นี้ได้
-                  </label>
+                <div className="flex flex-wrap items-center gap-3 text-xs pt-1">
+                  {r.role_code === 'SUPERADMIN' && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300">
+                      <i className="fa-solid fa-crown text-[10px]" />
+                      เห็นและจัดการทุกหน่วยงานในแอป (มอบสิทธิ์ได้เฉพาะ Portal SUPERADMIN)
+                    </span>
+                  )}
+                  {r.role_code === 'ADMIN' && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                      <i className="fa-solid fa-sitemap text-[10px]" />
+                      บังคับระบุขอบเขตการมองเห็น (สำนักงาน/กอง หรือ ส่วน/ฝ่าย) เมื่อมอบสิทธิ์
+                    </span>
+                  )}
+                  {r.role_code === 'USER' && (
+                    <>
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
+                        <i className="fa-solid fa-check text-[10px]" />
+                        ค่าเริ่มต้น (Default)
+                      </span>
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={r.allow_scoped_admin_grant}
+                          onChange={(e) =>
+                            setRoles((prev) =>
+                              prev.map((x, i) =>
+                                i === idx ? { ...x, allow_scoped_admin_grant: e.target.checked } : x
+                              )
+                            )
+                          }
+                        />
+                        อนุญาตให้ Portal Admin ประจำสังกัดมอบสิทธิ์ User นี้ได้
+                      </label>
+                    </>
+                  )}
                 </div>
               </div>
             ))}

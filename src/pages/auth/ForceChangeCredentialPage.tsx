@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { authService } from '@/services/authService';
+import { queryClient, QUERY_KEYS } from '@/lib/queryClient';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useUiStore } from '@/stores/useUiStore';
 
@@ -27,9 +28,13 @@ export default function ForceChangeCredentialPage() {
     setSubmitting(true);
     try {
       await authService.changeCredential(newPassword);
-      if (user) {
+      const freshProfile = await authService.getMyProfile().catch(() => null);
+      if (freshProfile) {
+        setUser(freshProfile);
+      } else if (user) {
         setUser({ ...user, must_change_credential: false });
       }
+      await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.myApps });
       showToast('เปลี่ยนรหัสเข้าใช้ใหม่เรียบร้อยแล้ว', 'success');
       navigate('/main-app', { replace: true });
     } catch (err) {

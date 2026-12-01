@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/lib/supabaseClient';
+import { authService } from '@/services/authService';
 import { useUiStore } from '@/stores/useUiStore';
 
 export default function ResetCredentialPage() {
@@ -20,6 +21,8 @@ export default function ResetCredentialPage() {
     try {
       const { error } = await supabase.auth.updateUser({ password });
       if (error) throw error;
+      await authService.markCredentialChanged().catch(() => {});
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
       showToast('ตั้งรหัสเข้าใช้ใหม่เรียบร้อยแล้ว กรุณาเข้าสู่ระบบ', 'success');
       navigate('/login', { replace: true });
     } catch (err) {

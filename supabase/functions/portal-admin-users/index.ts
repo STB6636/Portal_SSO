@@ -1,5 +1,5 @@
 import { handleCorsPreflight, jsonResponse } from '../_shared/cors.ts';
-import { createAdminClient, requireAuthenticatedActor } from '../_shared/auth.ts';
+import { createAdminClient, resolveAuthenticatedActor } from '../_shared/auth.ts';
 import { isPersonnelInActorScope } from '../_shared/scopeGuard.ts';
 import { generateRandomToken, sha256Hex } from '../_shared/crypto.ts';
 
@@ -8,9 +8,23 @@ Deno.serve(async (req: Request) => {
   if (preflight) return preflight;
 
   const admin = createAdminClient();
-  const actor = await requireAuthenticatedActor(req, admin);
-  if (!actor || !['SUPERADMIN', 'ADMIN'].includes(actor.role)) {
-    return jsonResponse({ success: false, message: 'Unauthorized' }, 403);
+  const authRes = await resolveAuthenticatedActor(req, admin);
+  if (!authRes.ok) {
+    return jsonResponse(
+      { success: false, code: authRes.code, message: authRes.message },
+      authRes.status
+    );
+  }
+  const actor = authRes.actor;
+  if (!['SUPERADMIN', 'ADMIN'].includes(actor.role)) {
+    return jsonResponse(
+      {
+        success: false,
+        code: 'FORBIDDEN_ROLE',
+        message: 'เฉพาะผู้ดูแลระบบเท่านั้นที่สามารถจัดการบัญชีผู้ใช้งานได้',
+      },
+      403
+    );
   }
 
   const url = new URL(req.url);
