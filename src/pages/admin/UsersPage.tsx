@@ -28,8 +28,9 @@ import {
 } from '@/lib/positionFormatter';
 import { formatThaiDateTime } from '@/lib/thaiDate';
 import { QUERY_KEYS } from '@/lib/queryClient';
+import { confirmDialog } from '@/stores/useConfirmStore';
 import { useUiStore } from '@/stores/useUiStore';
-import type { OrgFilterState } from '@/types/domain.types';
+import type { OrgFilterState, PersonnelDirectoryItem } from '@/types/domain.types';
 
 type UserOrgGroupMode = 'office_dept' | 'office_dept_div' | 'office_only';
 
@@ -60,7 +61,7 @@ const ROLE_TAG_META: Array<{ id: AccountRoleTagId; label: string; colorHex: stri
 export default function UsersPage() {
   const { settings } = useSettings();
   const { data: master } = useMasterData();
-  const { isSuperAdmin } = useScopedPermissions();
+  const { user: currentUser, isSuperAdmin } = useScopedPermissions();
   const qc = useQueryClient();
   const showToast = useUiStore((s) => s.showToast);
 
@@ -102,6 +103,8 @@ export default function UsersPage() {
   const [provSearch, setProvSearch] = useState('');
   const [selectedPidList, setSelectedPidList] = useState<string[]>([]);
   const [provisioning, setProvisioning] = useState(false);
+  const [provisioningOneId, setProvisioningOneId] = useState<string | null>(null);
+  const [deletingUserId, setDeletingUserId] = useState<string | null>(null);
 
   const {
     data: users = [],
@@ -116,8 +119,25 @@ export default function UsersPage() {
   const { data: personnelRows = [] } = useQuery({
     queryKey: QUERY_KEYS.personnel(),
     queryFn: () => personnelService.listDirectory(),
-    enabled: provOpen,
   });
+
+  const unprovisionedPersonnel = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return personnelRows
+      .filter((p) => {
+        if (p.has_user_account || !p.allows_account_provision) return false;
+        if (orgFilter.bureauId && p.bureau_id !== orgFilter.bureauId) return false;
+        if (orgFilter.officeId && p.office_id !== orgFilter.officeId) return false;
+        if (orgFilter.departmentId && p.department_id !== orgFilter.departmentId) return false;
+        if (orgFilter.divisionId && p.division_id !== orgFilter.divisionId) return false;
+        if (q) {
+          const hay = `${p.full_name} ${p.cid} ${p.position_display || p.position_name || ''} ${p.office_name || ''} ${p.department_name || ''} ${p.division_name || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort(hierarchyComparator);
+  }, [personnelRows, orgFilter, search, hierarchyComparator]);
 
   const eligiblePersonnel = useMemo(() => {
     const q = provSearch.trim().toLowerCase();
@@ -258,14 +278,88 @@ export default function UsersPage() {
     return sections;
   }, [filtered, groupMode, orgRankMap, userRoleComparator]);
 
+  const invalidateUserRelated = async () => {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: QUERY_KEYS.users() }),
+      qc.invalidateQueries({ queryKey: QUERY_KEYS.personnel() }),
+      qc.invalidateQueries({ queryKey: QUERY_KEYS.dashboardStats }),
+      qc.invalidateQueries({ queryKey: ['app-access'] }),
+    ]);
+  };
+
   const handleToggle = async (u: ScopedUserViewRow) => {
     const next = u.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
     try {
       await userService.toggleUserStatus(u.id, next);
-      await qc.invalidateQueries({ queryKey: ['users'] });
+      await qc.invalidateQueries({ queryKey: QUERY_KEYS.users() });
       showToast(`เปลี่ยนสถานะบัญชี ${u.username} เป็น ${next} แล้ว`, 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'เปลี่ยนสถานะไม่สำเร็จ', 'error');
+    }
+  };
+
+  const handleDeleteUser = async (u: ScopedUserViewRow) => {
+    if (!isSuperAdmin || u.id === currentUser?.id || deletingUserId) return;
+
+    const posText = getUserPositionDisplay(u);
+    const orgText = formatOrgDisplay({
+      officeName: u.office_name,
+      departmentName: u.department_name,
+      divisionName: u.division_name,
+    }).full;
+    const subtitle = [posText !== '-' ? posText : '', orgText].filter(Boolean).join(' · ');
+
+    const ok = await confirmDialog({
+      variant: 'danger',
+      icon: 'fa-solid fa-user-xmark',
+      title: 'ยืนยันการลบบัญชีผู้ใช้งาน SSO',
+      subtitle: 'การดำเนินการนี้ไม่สามารถย้อนกลับได้',
+      targetCard: {
+        icon: 'fa-user-shield',
+        title: u.full_name || u.username,
+        badge: u.username,
+        subtitle: subtitle || undefined,
+      },
+      warningNote: {
+        tone: 'danger',
+        text: 'บัญชีเข้าสู่ระบบ SSO และสิทธิ์เข้าถึงเว็บแอปย่อยของผู้ใช้นี้จะถูกลบออกจากระบบอย่างถาวร แต่ข้อมูลทะเบียนประวัติบุคลากรจะยังคงอยู่ (สามารถกดเพิ่มบัญชีผู้ใช้ใหม่ได้ภายหลัง)',
+      },
+      confirmText: 'ยืนยันลบบัญชี',
+      cancelText: 'ยกเลิก',
+    });
+    if (!ok) return;
+
+    setDeletingUserId(u.id);
+    try {
+      await userService.deleteUser(u.id);
+      await invalidateUserRelated();
+      showToast(`ลบบัญชีผู้ใช้งาน ${u.full_name || u.username} เรียบร้อยแล้ว`, 'info');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'ลบบัญชีผู้ใช้งานไม่สำเร็จ', 'error');
+    } finally {
+      setDeletingUserId(null);
+    }
+  };
+
+  const handleProvisionOne = async (person: PersonnelDirectoryItem) => {
+    if (person.has_user_account || !person.allows_account_provision || provisioningOneId) return;
+    setProvisioningOneId(person.id);
+    try {
+      const res = await userService.provisionAccounts([person.id]);
+      if (res.created > 0) {
+        await invalidateUserRelated();
+        showToast(
+          `เพิ่มบัญชีผู้ใช้ (Username=CID, รหัสเริ่มต้น 6 หลักท้าย) ให้ ${person.full_name} สำเร็จ`,
+          'success'
+        );
+      } else {
+        const reason = res.skipped?.[0]?.reason || 'ตรวจสอบสถานะ allows_account_provision หรือบัญชีซ้ำ';
+        showToast(`ไม่สามารถเพิ่มบัญชีผู้ใช้ได้ (${reason})`, 'warning');
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'เพิ่มบัญชีผู้ใช้ไม่สำเร็จ', 'error');
+    } finally {
+      setProvisioningOneId(null);
     }
   };
 
@@ -282,11 +376,7 @@ export default function UsersPage() {
         if (Array.isArray(res.skipped)) allSkipped.push(...res.skipped);
       }
 
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: ['users'] }),
-        qc.invalidateQueries({ queryKey: ['personnel'] }),
-        qc.invalidateQueries({ queryKey: QUERY_KEYS.dashboardStats }),
-      ]);
+      await invalidateUserRelated();
 
       if (totalCreated > 0) {
         showToast(
@@ -427,6 +517,22 @@ export default function UsersPage() {
           >
             {u.status === 'ACTIVE' ? 'ระงับ' : 'เปิดใช้'}
           </button>
+          {isSuperAdmin && u.id !== currentUser?.id && (
+            <button
+              type="button"
+              disabled={deletingUserId === u.id}
+              onClick={() => void handleDeleteUser(u)}
+              className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 text-rose-600 dark:text-rose-400 font-bold transition disabled:opacity-50"
+              title="ลบบัญชีผู้ใช้งาน SSO"
+            >
+              <i
+                className={`fa-solid ${
+                  deletingUserId === u.id ? 'fa-spinner fa-spin' : 'fa-trash-can'
+                } mr-1`}
+              />
+              ลบ
+            </button>
+          )}
         </td>
       </tr>
     );
@@ -680,6 +786,21 @@ export default function UsersPage() {
                                 >
                                   {u.status === 'ACTIVE' ? 'ระงับ' : 'เปิดใช้'}
                                 </button>
+                                {isSuperAdmin && u.id !== currentUser?.id && (
+                                  <button
+                                    type="button"
+                                    disabled={deletingUserId === u.id}
+                                    onClick={() => void handleDeleteUser(u)}
+                                    className="px-2.5 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 text-xs font-bold disabled:opacity-50"
+                                  >
+                                    <i
+                                      className={`fa-solid ${
+                                        deletingUserId === u.id ? 'fa-spinner fa-spin' : 'fa-trash-can'
+                                      } mr-1`}
+                                    />
+                                    ลบ
+                                  </button>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -692,6 +813,72 @@ export default function UsersPage() {
             </>
           )}
         </div>
+
+        {/* Unprovisioned Personnel Section — บุคลากรที่ยังไม่มีบัญชี */}
+        {unprovisionedPersonnel.length > 0 && (
+          <div className="bma-card overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-sky-50/70 dark:bg-sky-950/30">
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-sky-500" />
+                <h3 className="font-extrabold text-sm text-slate-800 dark:text-white">
+                  บุคลากรที่ยังไม่มีบัญชี
+                </h3>
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-sky-100 text-sky-800 dark:bg-sky-900/50 dark:text-sky-300">
+                  {unprovisionedPersonnel.length.toLocaleString()} คน
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                บุคลากรที่ยังไม่มีบัญชี SSO และพร้อมเปิดใช้งานบัญชีใหม่
+              </p>
+            </div>
+
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {unprovisionedPersonnel.map((p, idx) => (
+                <div
+                  key={p.id}
+                  className="px-4 sm:px-5 py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 hover:bg-sky-50/40 dark:hover:bg-slate-800/40 transition text-xs"
+                >
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <span className="w-6 text-center font-mono text-slate-400 shrink-0">
+                      {idx + 1}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="font-bold text-sm text-slate-800 dark:text-white truncate">
+                        {p.full_name}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {cleanDisplaySegment(p.position_display) || cleanDisplaySegment(p.position_name) || '-'}
+                        {' · '}
+                        {formatOrgDisplay({
+                          officeName: p.office_name,
+                          departmentName: p.department_name,
+                          divisionName: p.division_name,
+                        }).full || '-'}
+                      </p>
+                      <p className="font-mono text-[10px] text-slate-400">{maskCid(p.cid)}</p>
+                    </div>
+                  </div>
+
+                  {!p.has_user_account && p.allows_account_provision && (
+                    <button
+                      type="button"
+                      disabled={provisioningOneId === p.id}
+                      onClick={() => void handleProvisionOne(p)}
+                      className="px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/50 dark:hover:bg-sky-900/60 text-sky-700 dark:text-sky-300 font-extrabold transition shrink-0 inline-flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      <i
+                        className={`fa-solid ${
+                          provisioningOneId === p.id ? 'fa-spinner fa-spin' : 'fa-user-plus'
+                        }`}
+                      />
+                      เพิ่มบัญชีผู้ใช้
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Provision Accounts Modal */}

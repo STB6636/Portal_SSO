@@ -17,12 +17,13 @@ import { useAuthStore } from '@/stores/useAuthStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient';
 import { confirmLogout } from '@/lib/confirmHelpers';
-import { formatThaiDateTime, getCurrentYearBeBangkok } from '@/lib/thaiDate';
+import { getCurrentYearBeBangkok } from '@/lib/thaiDate';
 import { cleanDisplaySegment } from '@/lib/positionFormatter';
 import { AdminMainSkeleton } from './AdminMainSkeleton';
 import { SystemUpdateModal, sanitizeImageUrl } from './SystemUpdateModal';
 import { DriveImage } from '@/components/common/DriveImage';
 import { RoleBadge } from '@/components/common/RoleBadge';
+import { UnifiedNotificationBell } from '@/components/common/UnifiedNotificationBell';
 import { MyProfileModal } from '@/components/profile/MyProfileModal';
 
 export interface ShellHeaderMeta {
@@ -77,12 +78,10 @@ export function AdminShell({ children }: { children?: React.ReactNode }) {
   const location = useLocation();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [bellOpen, setBellOpen] = useState(false);
   const [quickQuery, setQuickQuery] = useState('');
   const [quickOpen, setQuickOpen] = useState(false);
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [myProfileOpen, setMyProfileOpen] = useState(false);
-  const bellRef = useRef<HTMLDivElement | null>(null);
   const quickRef = useRef<HTMLDivElement | null>(null);
   const avatarRef = useRef<HTMLDivElement | null>(null);
 
@@ -95,11 +94,7 @@ export function AdminShell({ children }: { children?: React.ReactNode }) {
 
   const { versionInfo, showUpdateModal, openUpdateModal, dismissModal } = useSystemUpdateCheck(settings);
 
-  const {
-    items: pendingResetRows,
-    count: pendingResetCount,
-    refetch: refetchPendingResets,
-  } = usePendingResetRequests({
+  const { count: pendingResetCount } = usePendingResetRequests({
     enabled: Boolean(user && isAdminOrAbove && isSupabaseConfigured),
   });
 
@@ -125,14 +120,12 @@ export function AdminShell({ children }: { children?: React.ReactNode }) {
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
-      if (bellOpen && bellRef.current && !bellRef.current.contains(target)) setBellOpen(false);
       if (quickOpen && quickRef.current && !quickRef.current.contains(target)) setQuickOpen(false);
       if (avatarOpen && avatarRef.current && !avatarRef.current.contains(target)) setAvatarOpen(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setAvatarOpen(false);
-        setBellOpen(false);
         setQuickOpen(false);
       }
     };
@@ -142,7 +135,7 @@ export function AdminShell({ children }: { children?: React.ReactNode }) {
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [bellOpen, quickOpen, avatarOpen]);
+  }, [quickOpen, avatarOpen]);
 
   const setHeaderMeta = useCallback((meta: ShellHeaderMeta) => {
     setHeaderOverride((prev) =>
@@ -498,92 +491,11 @@ export function AdminShell({ children }: { children?: React.ReactNode }) {
               )}
             </div>
 
-            {/* Notification Bell (Reset Requests in Scope) */}
-            {isAdminOrAbove && (
-              <div className="relative" ref={bellRef}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = !bellOpen;
-                    setBellOpen(next);
-                    if (next) {
-                      void refetchPendingResets();
-                    }
-                  }}
-                  className="relative w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-200 transition"
-                  aria-label="แจ้งเตือนคำขอรีเซ็ตรหัสเข้าใช้"
-                >
-                  <i className="fa-solid fa-bell" />
-                  {pendingResetCount > 0 && (
-                    <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center shadow-xs">
-                      {pendingResetCount > 99 ? '99+' : pendingResetCount}
-                    </span>
-                  )}
-                </button>
-
-                {bellOpen && (
-                  <div className="absolute right-0 mt-2 w-80 max-w-[92vw] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden z-50">
-                    <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                      <span className="font-bold text-sm text-slate-800 dark:text-white">
-                        <i className="fa-solid fa-key text-amber-500 mr-1.5" />
-                        คำขอรีเซ็ตรหัสเข้าใช้
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300">
-                        {pendingResetCount} รายการ
-                      </span>
-                    </div>
-                    <div className="p-3 space-y-2 max-h-[60dvh] overflow-y-auto">
-                      {pendingResetCount === 0 ? (
-                        <p className="text-center text-xs text-slate-400 py-5">ไม่มีคำขอรออนุมัติในขอบเขตสังกัด</p>
-                      ) : (
-                        <>
-                          {pendingResetRows.slice(0, 4).map((r) => {
-                            const requesterLabel = r.requester_name || r.requester_username;
-                            return (
-                              <button
-                                key={r.id}
-                                type="button"
-                                onClick={() => {
-                                  setBellOpen(false);
-                                  navigate('/admin/reset-requests');
-                                }}
-                                className="w-full text-left p-2.5 rounded-xl border border-amber-200/70 dark:border-amber-900/50 bg-amber-50/50 dark:bg-amber-950/30 hover:bg-amber-50 dark:hover:bg-amber-950/50 transition text-xs"
-                              >
-                                <p className="font-bold text-slate-800 dark:text-slate-100 truncate">
-                                  {requesterLabel || 'คำขอรีเซ็ตรหัสเริ่มต้น'}
-                                </p>
-                                {r.requester_name && r.requester_username && (
-                                  <p className="text-[10px] font-mono text-slate-400 truncate">
-                                    @{r.requester_username}
-                                  </p>
-                                )}
-                                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                                  {r.reason || 'ผู้ใช้ขอรีเซ็ตรหัสผ่าน'}
-                                </p>
-                                <p className="text-[10px] font-mono text-amber-700 dark:text-amber-300 mt-1">
-                                  <i className="fa-regular fa-clock mr-1" />
-                                  {formatThaiDateTime(r.created_at)}
-                                </p>
-                              </button>
-                            );
-                          })}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setBellOpen(false);
-                              navigate('/admin/reset-requests');
-                            }}
-                            className="w-full py-2 rounded-xl text-xs font-bold text-[#00744B] dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-slate-800 transition"
-                          >
-                            ดูคำขอทั้งหมด →
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
+            {/* Unified Notification Bell (Portal SSO + Vehicle App + Sub-Webapps) */}
+            <UnifiedNotificationBell
+              variant="topbar"
+              enabled={Boolean(user && isSupabaseConfigured)}
+            />
 
             {/* Theme Toggle Pill */}
             <button

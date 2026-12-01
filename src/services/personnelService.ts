@@ -1,4 +1,4 @@
-import { supabase } from '@/lib/supabaseClient';
+import { supabase, invokeEdgeFunction } from '@/lib/supabaseClient';
 import type { DashboardStatsResponse } from '@/types/api.types';
 import type {
   PersonnelBundlePayload,
@@ -152,9 +152,12 @@ export const personnelService = {
     return String(data);
   },
 
-  async deletePersonnel(id: string) {
-    const { error } = await supabase.from('personnel').delete().eq('id', id);
-    if (error) throw new Error(error.message);
+  async deletePersonnel(id: string): Promise<void> {
+    await invokeEdgeFunction<{ success: boolean }>(
+      'portal-admin-users',
+      '/delete-personnel',
+      { method: 'POST', body: { personnel_id: id } }
+    );
   },
 
   async updateOwnMedia(personnelId: string, fields: { photo_path?: string | null; signature_path?: string | null; phone_number?: string; email?: string }) {

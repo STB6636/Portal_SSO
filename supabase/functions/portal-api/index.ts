@@ -9,6 +9,8 @@ import {
 } from '../_shared/auth.ts';
 import { sha256Hex } from '../_shared/crypto.ts';
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 interface ResolvedWebapp {
   id: string;
   app_code: string;
@@ -657,6 +659,197 @@ Deno.serve(async (req: Request) => {
         success: true,
         data: sanitizePersonnelByScopes(data as Record<string, unknown>, app.scopes),
       });
+    }
+
+    // 17. POST /notifications/push (Mode A `x-app-key` authenticated sub-webapps)
+    if (req.method === 'POST' && route === '/notifications/push') {
+      if (app.mode !== 'A') {
+        return jsonResponse(
+          {
+            success: false,
+            code: 'MODE_A_REQUIRED',
+            message: '/notifications/push requires Mode A (x-app-key)',
+          },
+          403
+        );
+      }
+
+      const body = await req.json().catch(() => ({}));
+      const refKey = String(body?.ref_key || '').trim();
+      const title = String(body?.title || '').trim();
+      if (!refKey || !title) {
+        return jsonResponse(
+          {
+            success: false,
+            code: 'INVALID_PAYLOAD',
+            message: 'ref_key and title are required',
+          },
+          400
+        );
+      }
+
+      const rawSeverity = body?.severity != null ? String(body.severity).trim().toUpperCase() : 'INFO';
+      if (!['INFO', 'WARNING', 'CRITICAL'].includes(rawSeverity)) {
+        return jsonResponse(
+          {
+            success: false,
+            code: 'INVALID_SEVERITY',
+            message: 'severity must be one of INFO, WARNING, CRITICAL',
+          },
+          400
+        );
+      }
+
+      const rawMinLevel =
+        body?.min_hierarchy_level !== undefined && body?.min_hierarchy_level !== null && body?.min_hierarchy_level !== ''
+          ? Number(body.min_hierarchy_level)
+          : 10;
+      if (!Number.isInteger(rawMinLevel) || rawMinLevel < 0) {
+        return jsonResponse(
+          {
+            success: false,
+            code: 'INVALID_MIN_HIERARCHY_LEVEL',
+            message: 'min_hierarchy_level must be a non-negative integer',
+          },
+          400
+        );
+      }
+
+      const targetUserId = body?.target_user_id ? String(body.target_user_id).trim() || null : null;
+      if (targetUserId && !UUID_RE.test(targetUserId)) {
+        return jsonResponse(
+          {
+            success: false,
+            code: 'INVALID_TARGET_USER_ID',
+            message: 'target_user_id must be a valid UUID',
+          },
+          400
+        );
+      }
+      const message = body?.message != null ? String(body.message).trim() || null : null;
+      const actionPath = body?.action_path != null ? String(body.action_path).trim() || null : null;
+      if (actionPath && (!actionPath.startsWith('/') || actionPath.startsWith('//'))) {
+        return jsonResponse(
+          {
+            success: false,
+            code: 'INVALID_ACTION_PATH',
+            message: 'action_path must be a relative path starting with /',
+          },
+          400
+        );
+      }
+      const rawExpiresAt = body?.expires_at ? String(body.expires_at).trim() : null;
+      if (rawExpiresAt && Number.isNaN(Date.parse(rawExpiresAt))) {
+        return jsonResponse(
+          {
+            success: false,
+            code: 'INVALID_EXPIRES_AT',
+            message: 'expires_at must be a valid ISO timestamp',
+          },
+          400
+        );
+      }
+
+      const normalizedAppCode = app.app_code.toUpperCase();
+      const nowIso = new Date().toISOString();
+
+      let findQuery = admin
+        .from('webapp_notifications')
+        .select('id')
+        .eq('app_code', normalizedAppCode)
+        .eq('ref_key', refKey);
+      findQuery = targetUserId
+        ? findQuery.eq('target_user_id', targetUserId)
+        : findQuery.is('target_user_id', null);
+
+      const { data: existing, error: findErr } = await findQuery.maybeSingle();
+      if (findErr) {
+        return jsonResponse({ success: false, message: findErr.message }, 500);
+      }
+
+      if (existing?.id) {
+        const { error: updErr } = await admin
+          .from('webapp_notifications')
+          .update({
+            webapp_id: app.id,
+            min_hierarchy_level: rawMinLevel,
+            severity: rawSeverity,
+            title,
+            message,
+            action_path: actionPath,
+            expires_at: rawExpiresAt,
+            created_at: nowIso,
+          })
+          .eq('id', existing.id);
+        if (updErr) {
+          return jsonResponse({ success: false, message: updErr.message }, 500);
+        }
+        return jsonResponse({ success: true, id: existing.id });
+      }
+
+      const { data: inserted, error: insErr } = await admin
+        .from('webapp_notifications')
+        .insert({
+          webapp_id: app.id,
+          app_code: normalizedAppCode,
+          target_user_id: targetUserId,
+          min_hierarchy_level: rawMinLevel,
+          ref_key: refKey,
+          severity: rawSeverity,
+          title,
+          message,
+          action_path: actionPath,
+          expires_at: rawExpiresAt,
+        })
+        .select('id')
+        .single();
+
+      if (insErr) {
+        // Handle concurrent race on partial unique index by retrying update
+        if (insErr.code === '23505') {
+          let retryQuery = admin
+            .from('webapp_notifications')
+            .select('id')
+            .eq('app_code', normalizedAppCode)
+            .eq('ref_key', refKey);
+          retryQuery = targetUserId
+            ? retryQuery.eq('target_user_id', targetUserId)
+            : retryQuery.is('target_user_id', null);
+          const { data: raced } = await retryQuery.maybeSingle();
+          if (raced?.id) {
+            const { error: retryUpdErr } = await admin
+              .from('webapp_notifications')
+              .update({
+                webapp_id: app.id,
+                min_hierarchy_level: rawMinLevel,
+                severity: rawSeverity,
+                title,
+                message,
+                action_path: actionPath,
+                expires_at: rawExpiresAt,
+                created_at: nowIso,
+              })
+              .eq('id', raced.id);
+            if (retryUpdErr) {
+              return jsonResponse({ success: false, message: retryUpdErr.message }, 500);
+            }
+            return jsonResponse({ success: true, id: raced.id });
+          }
+        }
+        if (insErr.code === '23503') {
+          return jsonResponse(
+            {
+              success: false,
+              code: 'TARGET_USER_NOT_FOUND',
+              message: 'target_user_id does not reference an existing user',
+            },
+            400
+          );
+        }
+        return jsonResponse({ success: false, message: insErr.message }, 500);
+      }
+
+      return jsonResponse({ success: true, id: inserted.id });
     }
 
     return jsonResponse({ success: false, message: `Endpoint ${req.method} ${route} not found` }, 404);

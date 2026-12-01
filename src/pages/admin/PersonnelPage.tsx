@@ -118,6 +118,8 @@ export default function PersonnelPage() {
   const [viewingPerson, setViewingPerson] = useState<PersonnelDirectoryItem | null>(null);
   const [exporting, setExporting] = useState(false);
   const [downloadingTpl, setDownloadingTpl] = useState(false);
+  const [provisioningId, setProvisioningId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const { data: rows = [], isLoading } = useQuery({
     queryKey: QUERY_KEYS.personnel(),
@@ -226,13 +228,16 @@ export default function PersonnelPage() {
 
   const invalidateAllRelated = async () => {
     await Promise.all([
-      qc.invalidateQueries({ queryKey: ['personnel'] }),
-      qc.invalidateQueries({ queryKey: ['users'] }),
+      qc.invalidateQueries({ queryKey: QUERY_KEYS.personnel() }),
+      qc.invalidateQueries({ queryKey: QUERY_KEYS.users() }),
       qc.invalidateQueries({ queryKey: QUERY_KEYS.dashboardStats }),
+      qc.invalidateQueries({ queryKey: ['app-access'] }),
     ]);
   };
 
   const handleProvisionOne = async (item: PersonnelDirectoryItem) => {
+    if (item.has_user_account || !item.allows_account_provision || provisioningId) return;
+    setProvisioningId(item.id);
     try {
       const res = await userService.provisionAccounts([item.id]);
       if (res.created > 0) {
@@ -247,10 +252,13 @@ export default function PersonnelPage() {
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'สร้างบัญชีไม่สำเร็จ', 'error');
+    } finally {
+      setProvisioningId(null);
     }
   };
 
   const handleDelete = async (item: PersonnelDirectoryItem) => {
+    if (deletingId) return;
     const subtitle = [
       item.position_display || item.position_name,
       item.department_name || item.office_name,
@@ -271,12 +279,15 @@ export default function PersonnelPage() {
       },
       warningNote: {
         tone: 'danger',
-        text: 'ข้อมูลประวัติและไฟล์รูปภาพ/ลายเซ็นที่เกี่ยวข้องจะถูกลบออกจากระบบ',
+        text: item.has_user_account
+          ? 'บุคลากรนี้มีบัญชีผู้ใช้งาน SSO ผูกอยู่ การลบข้อมูลบุคลากรจะลบบัญชีผู้ใช้งาน SSO และสิทธิ์เข้าถึงเว็บแอปย่อยที่เกี่ยวข้องอย่างถาวร รวมถึงข้อมูลประวัติและไฟล์รูปภาพ/ลายเซ็น'
+          : 'ข้อมูลประวัติและไฟล์รูปภาพ/ลายเซ็นที่เกี่ยวข้องจะถูกลบออกจากระบบ',
       },
       confirmText: 'ยืนยันลบข้อมูล',
       cancelText: 'ยกเลิก',
     });
     if (!ok) return;
+    setDeletingId(item.id);
     try {
       await personnelService.deletePersonnel(item.id);
       if (item.photo_path) {
@@ -286,9 +297,16 @@ export default function PersonnelPage() {
         void deleteFromGoogleDrive({ fileUrlOrId: item.signature_path, category: 'signature', settings });
       }
       await invalidateAllRelated();
-      showToast('ลบข้อมูลบุคลากรแล้ว', 'info');
+      showToast(
+        item.has_user_account
+          ? 'ลบข้อมูลบุคลากรและบัญชีผู้ใช้งาน SSO ที่เชื่อมโยงเรียบร้อยแล้ว'
+          : 'ลบข้อมูลบุคลากรแล้ว',
+        'info'
+      );
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'ลบไม่สำเร็จ', 'error');
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -568,17 +586,22 @@ export default function PersonnelPage() {
                                           <i className="fa-solid fa-circle-check mr-1" />
                                           มีบัญชีแล้ว ({item.user_role})
                                         </span>
-                                      ) : item.allows_account_provision ? (
+                                      ) : !item.has_user_account && item.allows_account_provision ? (
                                         <button
                                           type="button"
+                                          disabled={provisioningId === item.id}
                                           onClick={(e) => {
                                             e.stopPropagation();
                                             void handleProvisionOne(item);
                                           }}
-                                          className="px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 font-bold hover:bg-sky-100"
+                                          className="px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 font-bold hover:bg-sky-100 disabled:opacity-50"
                                         >
-                                          <i className="fa-solid fa-user-plus mr-1" />
-                                          สร้างบัญชี SSO
+                                          <i
+                                            className={`fa-solid ${
+                                              provisioningId === item.id ? 'fa-spinner fa-spin' : 'fa-user-plus'
+                                            } mr-1`}
+                                          />
+                                          เพิ่มบัญชีผู้ใช้
                                         </button>
                                       ) : (
                                         <span className="text-slate-400">สถานะระงับบัญชี</span>
@@ -610,14 +633,19 @@ export default function PersonnelPage() {
                                       </button>
                                       <button
                                         type="button"
+                                        disabled={deletingId === item.id}
                                         onClick={(e) => {
                                           e.stopPropagation();
                                           void handleDelete(item);
                                         }}
-                                        className="px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-600 font-bold"
+                                        className="px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-600 font-bold disabled:opacity-50"
                                         title="ลบข้อมูลบุคลากร"
                                       >
-                                        <i className="fa-solid fa-trash" />
+                                        <i
+                                          className={`fa-solid ${
+                                            deletingId === item.id ? 'fa-spinner fa-spin' : 'fa-trash'
+                                          }`}
+                                        />
                                       </button>
                                     </td>
                                   </tr>

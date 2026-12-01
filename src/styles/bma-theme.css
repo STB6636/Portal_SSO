@@ -669,7 +669,7 @@ html.dark .mainapp-pastel-canvas {
 
 .mainapp-tile-card:hover,
 .mainapp-tile-card.is-focused {
-  transform: translateY(-6px) scale(1.045);
+  transform: translateY(-4px) scale(1.025);
   box-shadow:
     0 0 0 3px rgba(255, 255, 255, 0.92),
     0 18px 34px -10px rgba(0, 116, 75, 0.34);
@@ -681,6 +681,21 @@ html.dark .mainapp-tile-card.is-focused {
   box-shadow:
     0 0 0 3px rgba(110, 231, 183, 0.85),
     0 18px 34px -10px rgba(0, 0, 0, 0.55);
+}
+
+.mainapp-footer-panel {
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 12px 32px -12px rgba(0, 92, 59, 0.18);
+  transition: background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+html.dark .mainapp-footer-panel {
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid rgba(6, 95, 70, 0.65);
+  box-shadow: 0 14px 36px -12px rgba(0, 0, 0, 0.55);
 }
 
 .mainapp-tile-card:active {

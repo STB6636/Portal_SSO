@@ -211,7 +211,7 @@ describe('Portal SSO-VR v2.9 Overhaul Verification Suite', () => {
     }
   });
 
-  it('MainAppPage renders BMA Pastel Giant Swing header pill, Avatar menu (profile + logout), bottom-aligned icons, and NO footer', async () => {
+  it('MainAppPage renders full header info, 4-col centered grid, dedicated footer with selected app details, and Avatar menu', async () => {
     vi.spyOn(ssoService, 'getMyApps').mockResolvedValue([
       {
         webapp_id: 'app-1',
@@ -270,9 +270,13 @@ describe('Portal SSO-VR v2.9 Overhaul Verification Suite', () => {
         );
       });
 
-      // Header displays name, position, org unit; NO footer exists
-      expect(container.querySelector('footer')).toBeNull();
+      // Header displays full name, @username, position, org unit; dedicated Footer displays selected app details
+      const footerEl = container.querySelector('footer');
+      expect(footerEl).not.toBeNull();
+      expect(footerEl?.textContent).toContain('ระบบยานพาหนะ');
+      expect(footerEl?.textContent).toContain('เปิดใช้งานระบบ');
       expect(container.textContent).toContain('นายวิศรุต โต๊ะพาน');
+      expect(container.textContent).toContain('@visarut');
       expect(container.textContent).toContain('เจ้าพนักงานเทศกิจปฏิบัติการ');
       expect(container.textContent).toContain('สำนักงานตรวจและบังคับการ');
       expect(container.textContent).toContain('ระบบยานพาหนะ');

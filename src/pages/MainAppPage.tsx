@@ -16,6 +16,7 @@ import { formatThaiDate } from '@/lib/thaiDate';
 import { cleanDisplaySegment, formatOrgDisplay } from '@/lib/positionFormatter';
 import { QUERY_KEYS } from '@/lib/queryClient';
 import { DriveImage } from '@/components/common/DriveImage';
+import { UnifiedNotificationBell } from '@/components/common/UnifiedNotificationBell';
 import { MyProfileModal } from '@/components/profile/MyProfileModal';
 import { SystemUpdateModal, sanitizeImageUrl } from '@/components/layout/SystemUpdateModal';
 import type { MyAppLaunchCard } from '@/types/domain.types';
@@ -252,7 +253,6 @@ export default function MainAppPage() {
   const [ripple, setRipple] = useState<RippleState | null>(null);
   const [now, setNow] = useState(() => new Date());
 
-  const railRef = useRef<HTMLDivElement | null>(null);
   const tileRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const avatarMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -400,10 +400,16 @@ export default function MainAppPage() {
     }
   };
 
-  // Keyboard Navigation (ArrowLeft / ArrowRight / Home / Enter)
+  // 4-Way Keyboard Navigation (ArrowLeft / ArrowRight / ArrowUp -4 / ArrowDown +4 / Home / Enter)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (myProfileOpen || showUpdateModal || avatarMenuOpen || useConfirmStore.getState().current) {
+      if (
+        myProfileOpen ||
+        showUpdateModal ||
+        avatarMenuOpen ||
+        useConfirmStore.getState().current ||
+        document.querySelector('[role="dialog"]')
+      ) {
         return;
       }
       const activeTag = (document.activeElement?.tagName || '').toLowerCase();
@@ -420,6 +426,16 @@ export default function MainAppPage() {
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         const nextIdx = (focusedIndex - 1 + tiles.length) % tiles.length;
+        setFocusedIndex(nextIdx);
+        focusAndScrollTile(nextIdx);
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        const nextIdx = Math.min(tiles.length - 1, focusedIndex + 4);
+        setFocusedIndex(nextIdx);
+        focusAndScrollTile(nextIdx);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        const nextIdx = Math.max(0, focusedIndex - 4);
         setFocusedIndex(nextIdx);
         focusAndScrollTile(nextIdx);
       } else if (e.key === 'Home') {
@@ -456,55 +472,67 @@ export default function MainAppPage() {
   const thaiDateStr = formatThaiDate(now, 'short');
   const avatarUrl = sanitizeImageUrl(user?.photo_path);
   const displayName = (user?.full_name || user?.username || 'ผู้ใช้งาน').trim();
+  const usernameBadge =
+    user?.username && user.username.trim() !== '' && user.username.trim() !== displayName
+      ? user.username.trim()
+      : '';
   const initials = displayName.slice(0, 2);
   const positionText = cleanDisplaySegment(user?.position_display);
   const orgText =
     formatOrgDisplay({
       officeName: user?.office_name,
       departmentName: user?.department_name,
+      divisionName: user?.division_name,
     }).full || cleanDisplaySegment(user?.bureau_name);
   const activeTile = tiles[focusedIndex] ?? tiles[0] ?? null;
 
   return (
-    <div className="mainapp-pastel-canvas min-h-dvh flex flex-col justify-between relative overflow-hidden select-none">
+    <div className="mainapp-pastel-canvas min-h-dvh flex flex-col justify-between relative overflow-x-hidden select-none">
       {/* Centered Bangkok Giant Swing (เสาชิงช้า กทม.) Pastel Illustration Backdrop */}
       <GiantSwingBackdrop isDark={isDark} />
 
       {/* Top Floating Pills Header */}
-      <header className="relative z-30 w-full px-4 sm:px-8 pt-5 sm:pt-7 flex items-start justify-between gap-3">
-        {/* Top-Left Floating Pill: เวลา | ชื่อบัญชีผู้ใช้ | ตำแหน่ง | สังกัด */}
-        <div className="bg-white/80 dark:bg-slate-900/75 backdrop-blur-md rounded-3xl lg:rounded-full border border-white/90 dark:border-emerald-800/60 shadow-sm px-4 sm:px-5 py-2.5 flex flex-wrap lg:flex-nowrap items-center gap-x-3 gap-y-1 max-w-[calc(100%-6.75rem)] sm:max-w-[80%] min-w-0">
+      <header className="relative z-30 w-full px-4 sm:px-8 pt-5 sm:pt-7 flex flex-wrap sm:flex-nowrap items-start justify-between gap-3">
+        {/* Top-Left Floating Pill: เวลา | ชื่อบัญชีผู้ใช้ | ตำแหน่ง | สังกัด (ALL 4 fields complete, NO truncation/hiding) */}
+        <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md rounded-3xl border border-white/90 dark:border-emerald-800/60 shadow-sm px-4 sm:px-5 py-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
           {timeStr && (
-            <div className="flex items-baseline gap-1.5 shrink-0">
+            <div className="flex flex-wrap items-baseline gap-1.5 shrink-0">
               <span className="font-mono font-black text-lg sm:text-xl text-slate-800 dark:text-white leading-none tracking-tight">
                 {timeStr}
               </span>
               {thaiDateStr && (
-                <span className="text-xs font-semibold text-slate-500 dark:text-emerald-200/80 hidden sm:inline">
+                <span className="text-xs font-semibold text-slate-500 dark:text-emerald-200/80">
                   {thaiDateStr}
                 </span>
               )}
             </div>
           )}
 
-          <span className="h-4 w-px bg-slate-300/80 dark:bg-emerald-700/70 hidden sm:inline-block shrink-0" />
+          <span className="h-4 w-px bg-slate-300/80 dark:bg-emerald-700/70 shrink-0" />
 
-          <div className="flex flex-wrap lg:flex-nowrap items-center gap-x-2.5 gap-y-0.5 text-xs sm:text-[13px] min-w-0">
-            <span className="font-extrabold text-[#005C3B] dark:text-emerald-300 truncate max-w-[200px] sm:max-w-[240px]">
-              {displayName}
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-[13px] leading-snug">
+            <span className="inline-flex flex-wrap items-center gap-1.5 font-extrabold text-[#005C3B] dark:text-emerald-300">
+              <span>{displayName}</span>
+              {usernameBadge && (
+                <span className="px-2 py-0.5 rounded-full bg-emerald-100/90 dark:bg-emerald-950/70 text-[11px] font-mono font-bold text-[#005C3B] dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/60">
+                  @{usernameBadge}
+                </span>
+              )}
             </span>
+
             {positionText && (
               <>
-                <span className="text-slate-300 dark:text-slate-600 hidden sm:inline">|</span>
-                <span className="font-semibold text-slate-600 dark:text-slate-200 truncate max-w-[200px] hidden sm:inline">
+                <span className="text-slate-300 dark:text-slate-600">|</span>
+                <span className="font-semibold text-slate-700 dark:text-slate-200">
                   {positionText}
                 </span>
               </>
             )}
+
             {orgText && (
               <>
-                <span className="text-slate-300 dark:text-slate-600 hidden md:inline">|</span>
-                <span className="font-medium text-slate-500 dark:text-emerald-200/75 truncate max-w-[260px] hidden md:inline">
+                <span className="text-slate-300 dark:text-slate-600">|</span>
+                <span className="font-medium text-slate-600 dark:text-emerald-200/85">
                   {orgText}
                 </span>
               </>
@@ -512,8 +540,13 @@ export default function MainAppPage() {
           </div>
         </div>
 
-        {/* Top-Right Pills: Theme Toggle + Avatar Dropdown Button */}
+        {/* Top-Right Pills: Unified Notification Bell + Theme Toggle + Avatar Dropdown Button */}
         <div className="flex items-center gap-2 shrink-0">
+          <UnifiedNotificationBell
+            variant="pill"
+            enabled={Boolean(user && isSupabaseConfigured)}
+          />
+
           <button
             type="button"
             onClick={toggleTheme}
@@ -563,16 +596,16 @@ export default function MainAppPage() {
                 className="absolute right-0 mt-2 w-60 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/80 dark:border-emerald-800/70 shadow-xl py-2 z-50"
               >
                 <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800">
-                  <p className="text-xs font-extrabold text-slate-800 dark:text-white truncate">
+                  <p className="text-xs font-extrabold text-slate-800 dark:text-white break-words">
                     {displayName}
                   </p>
                   {positionText && (
-                    <p className="text-[11px] font-semibold text-[#00744B] dark:text-emerald-400 truncate mt-0.5">
+                    <p className="text-[11px] font-semibold text-[#00744B] dark:text-emerald-400 break-words mt-0.5">
                       {positionText}
                     </p>
                   )}
                   {orgText && (
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 break-words">
                       {orgText}
                     </p>
                   )}
@@ -608,22 +641,19 @@ export default function MainAppPage() {
         </div>
       </header>
 
-      {/* Bottom-Aligned App Icon Dock (จัดชิดขอบล่าง) — Center left open for Giant Swing Artwork */}
-      <main className="relative z-20 w-full max-w-[1440px] mx-auto px-4 sm:px-8 pb-6 sm:pb-8 mt-auto">
+      {/* Vertically Centered Body (Zone 2/4) — Left-Aligned Grid, Max 4 Apps per Row */}
+      <main className="relative z-20 flex-1 flex flex-col justify-center w-full max-w-[1280px] mx-auto px-4 sm:px-8 py-6">
         {isLoading ? (
-          <div className="space-y-3">
-            <div className="h-7 w-48 rounded-full bg-white/60 dark:bg-slate-800/60 animate-pulse" />
-            <div className="flex items-center gap-4 sm:gap-5 overflow-hidden py-2">
-              {[1, 2, 3, 4].map((i) => (
-                <div
-                  key={i}
-                  className="w-44 sm:w-52 h-24 sm:h-28 rounded-3xl bg-white/65 dark:bg-slate-800/60 border border-white/80 animate-pulse shrink-0"
-                />
-              ))}
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 w-full justify-items-stretch">
+            {[1, 2, 3, 4].map((i) => (
+              <div
+                key={i}
+                className="h-28 sm:h-32 rounded-3xl bg-white/65 dark:bg-slate-800/60 border border-white/80 animate-pulse"
+              />
+            ))}
           </div>
         ) : tiles.length === 0 ? (
-          <div className="max-w-md rounded-3xl bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border border-white/90 dark:border-emerald-800/60 p-6 shadow-sm space-y-2">
+          <div className="max-w-md rounded-3xl bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/90 dark:border-emerald-800/60 p-6 shadow-sm space-y-2">
             <div className="flex items-center gap-3">
               <div className="w-11 h-11 rounded-2xl bg-emerald-100 dark:bg-emerald-950/70 text-[#00744B] dark:text-emerald-300 flex items-center justify-center text-lg shrink-0">
                 <i className="fa-solid fa-box-open" />
@@ -639,127 +669,220 @@ export default function MainAppPage() {
             </div>
           </div>
         ) : (
-          <div className="space-y-2.5">
-            {/* Focused App Title + Role Badge sitting directly above the icon row */}
-            {activeTile && (
-              <div className="flex flex-wrap items-center gap-2.5 px-1">
-                <h2 className="text-xl sm:text-2xl font-black text-slate-800 dark:text-white tracking-tight drop-shadow-[0_1px_2px_rgba(255,255,255,0.65)] dark:drop-shadow-none">
-                  {activeTile.name}
-                </h2>
-                <span
-                  className="px-3 py-0.5 rounded-full text-[11px] font-extrabold text-white shadow-xs"
-                  style={{ backgroundColor: activeTile.roleColor }}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 w-full justify-items-stretch">
+            {tiles.map((tile, idx) => {
+              const isFocused = idx === focusedIndex;
+              const isLaunching = launchingId === tile.id;
+              const isMaint = tile.status === 'MAINTENANCE';
+
+              return (
+                <button
+                  key={tile.id}
+                  ref={(el) => {
+                    tileRefs.current[idx] = el;
+                  }}
+                  type="button"
+                  data-tile-id={tile.id}
+                  onMouseEnter={() => setFocusedIndex(idx)}
+                  onFocus={() => setFocusedIndex(idx)}
+                  onClick={(e) => void handleActivateTile(tile, e)}
+                  disabled={isLaunching}
+                  style={{
+                    background: tile.iconUrl
+                      ? undefined
+                      : `linear-gradient(135deg, ${tile.accent} 0%, ${tile.accent}DD 100%)`,
+                  }}
+                  className={`mainapp-tile-card w-full min-h-[112px] sm:min-h-[124px] rounded-3xl px-4 py-4 flex items-center gap-3.5 text-left focus:outline-none border-2 ${
+                    tile.iconUrl
+                      ? 'bg-white/95 dark:bg-slate-900/90 text-slate-800 dark:text-white'
+                      : 'text-white'
+                  } ${
+                    isFocused
+                      ? 'is-focused border-white dark:border-emerald-300'
+                      : 'border-white/60 dark:border-white/15 opacity-95'
+                  } ${isMaint ? 'opacity-65 grayscale-[25%]' : ''}`}
                 >
-                  {activeTile.roleLabel}
-                </span>
-                {activeTile.kind === 'admin' && activeTile.pendingCount > 0 && (
-                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-rose-500 text-white shadow-xs">
-                    คำขอรีเซ็ต {activeTile.pendingCount} รายการ
-                  </span>
-                )}
-                {activeTile.kind === 'webapp' && activeTile.expiresAt && (
-                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100/90 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
-                    <i className="fa-regular fa-clock mr-1" />
-                    ถึง {formatThaiDate(activeTile.expiresAt, 'short')}
-                  </span>
-                )}
-              </div>
-            )}
+                  {/* Click Ripple */}
+                  {ripple && ripple.tileId === tile.id && (
+                    <span
+                      key={ripple.key}
+                      onAnimationEnd={() => setRipple(null)}
+                      className="mainapp-click-ripple"
+                      style={{ left: ripple.x, top: ripple.y }}
+                    />
+                  )}
 
-            {/* Horizontal Row of Large Rounded-3xl Vibrant App Icon Cards */}
-            <div
-              ref={railRef}
-              className="mainapp-rail flex items-center gap-4 sm:gap-5 overflow-x-auto snap-x snap-mandatory py-2 px-1"
-            >
-              {tiles.map((tile, idx) => {
-                const isFocused = idx === focusedIndex;
-                const isLaunching = launchingId === tile.id;
-                const isMaint = tile.status === 'MAINTENANCE';
+                  {/* Top-Right Status / Pending Pill */}
+                  {tile.kind === 'admin' && tile.pendingCount > 0 ? (
+                    <span className="absolute top-2.5 right-3 min-w-[20px] h-5 px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center shadow">
+                      {tile.pendingCount > 99 ? '99+' : tile.pendingCount}
+                    </span>
+                  ) : isMaint ? (
+                    <span className="absolute top-2.5 right-3 px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-300 text-slate-950 shadow-xs">
+                      ปิดปรับปรุง
+                    </span>
+                  ) : null}
 
-                return (
-                  <button
-                    key={tile.id}
-                    ref={(el) => {
-                      tileRefs.current[idx] = el;
-                    }}
-                    type="button"
-                    data-tile-id={tile.id}
-                    onMouseEnter={() => setFocusedIndex(idx)}
-                    onFocus={() => setFocusedIndex(idx)}
-                    onClick={(e) => void handleActivateTile(tile, e)}
-                    disabled={isLaunching}
-                    style={{
-                      background: tile.iconUrl
-                        ? undefined
-                        : `linear-gradient(135deg, ${tile.accent} 0%, ${tile.accent}DD 100%)`,
-                    }}
-                    className={`mainapp-tile-card snap-start w-44 sm:w-52 h-24 sm:h-28 rounded-3xl shrink-0 px-4 py-3 flex items-center justify-center gap-3 text-left focus:outline-none border-2 ${
+                  {/* Icon / Uploaded App Logo */}
+                  <div
+                    className={`w-13 h-13 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center shrink-0 overflow-hidden ${
                       tile.iconUrl
-                        ? 'bg-white/95 dark:bg-slate-900/90 text-slate-800 dark:text-white'
-                        : 'text-white'
-                    } ${
-                      isFocused
-                        ? 'is-focused border-white dark:border-emerald-300'
-                        : 'border-white/60 dark:border-white/15 opacity-95'
-                    } ${isMaint ? 'opacity-65 grayscale-[25%]' : ''}`}
+                        ? 'bg-slate-100/80 dark:bg-slate-800/80'
+                        : 'bg-white/20 backdrop-blur-xs border border-white/30'
+                    }`}
                   >
-                    {/* Click Ripple */}
-                    {ripple && ripple.tileId === tile.id && (
-                      <span
-                        key={ripple.key}
-                        onAnimationEnd={() => setRipple(null)}
-                        className="mainapp-click-ripple"
-                        style={{ left: ripple.x, top: ripple.y }}
+                    {isLaunching ? (
+                      <i className="fa-solid fa-spinner fa-spin text-2xl" />
+                    ) : tile.iconUrl ? (
+                      <DriveImage
+                        src={tile.iconUrl}
+                        alt={tile.name}
+                        category="image"
+                        className="w-full h-full object-cover"
+                        fallback={<i className={`fa-solid ${tile.icon} text-2xl text-[#00744B]`} />}
                       />
+                    ) : (
+                      <i className={`fa-solid ${tile.icon} text-2xl sm:text-3xl text-white drop-shadow-xs`} />
                     )}
+                  </div>
 
-                    {/* Top-Right Status / Pending Pill */}
-                    {tile.kind === 'admin' && tile.pendingCount > 0 ? (
-                      <span className="absolute top-2 right-2.5 min-w-[20px] h-5 px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center shadow">
-                        {tile.pendingCount > 99 ? '99+' : tile.pendingCount}
-                      </span>
-                    ) : isMaint ? (
-                      <span className="absolute top-2 right-2.5 px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-300 text-slate-950 shadow-xs">
-                        ปิดปรับปรุง
-                      </span>
-                    ) : null}
-
-                    {/* Icon / Uploaded App Logo */}
-                    <div
-                      className={`w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center shrink-0 overflow-hidden ${
+                  {/* Tile Label + Role Pill */}
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <span className="block font-extrabold text-sm sm:text-[15px] leading-snug line-clamp-2">
+                      {tile.name}
+                    </span>
+                    <span
+                      className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
                         tile.iconUrl
-                          ? 'bg-slate-100/80 dark:bg-slate-800/80'
-                          : 'bg-white/20 backdrop-blur-xs border border-white/30'
+                          ? 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-emerald-300'
+                          : 'bg-black/20 text-white/95'
                       }`}
                     >
-                      {isLaunching ? (
-                        <i className="fa-solid fa-spinner fa-spin text-2xl" />
-                      ) : tile.iconUrl ? (
-                        <DriveImage
-                          src={tile.iconUrl}
-                          alt={tile.name}
-                          category="image"
-                          className="w-full h-full object-cover"
-                          fallback={<i className={`fa-solid ${tile.icon} text-2xl text-[#00744B]`} />}
-                        />
-                      ) : (
-                        <i className={`fa-solid ${tile.icon} text-2xl sm:text-3xl text-white drop-shadow-xs`} />
-                      )}
-                    </div>
-
-                    {/* Concise Tile Label */}
-                    <div className="min-w-0 flex-1">
-                      <span className="block font-extrabold text-sm sm:text-[15px] leading-snug line-clamp-2">
-                        {tile.name}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+                      {tile.roleLabel}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
           </div>
         )}
       </main>
+
+      {/* Dedicated Pastel Glassmorphic Footer Showing Selected App Details */}
+      <footer className="relative z-20 w-full px-4 sm:px-8 pb-5 sm:pb-6 pt-2">
+        <div className="mainapp-footer-panel max-w-[1280px] mx-auto rounded-3xl px-4 sm:px-6 py-4">
+          {activeTile ? (
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                {/* Selected App Icon / Logo */}
+                <div
+                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center shrink-0 overflow-hidden shadow-xs border border-white/60 dark:border-emerald-700/50"
+                  style={{
+                    background: activeTile.iconUrl
+                      ? undefined
+                      : `linear-gradient(135deg, ${activeTile.accent} 0%, ${activeTile.accent}DD 100%)`,
+                  }}
+                >
+                  {activeTile.iconUrl ? (
+                    <DriveImage
+                      src={activeTile.iconUrl}
+                      alt={activeTile.name}
+                      category="image"
+                      className="w-full h-full object-cover bg-white"
+                      fallback={<i className={`fa-solid ${activeTile.icon} text-xl text-[#00744B]`} />}
+                    />
+                  ) : (
+                    <i className={`fa-solid ${activeTile.icon} text-xl sm:text-2xl text-white`} />
+                  )}
+                </div>
+
+                {/* Selected App Metadata */}
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-base sm:text-lg font-black text-slate-800 dark:text-white leading-tight">
+                      {activeTile.name}
+                    </h2>
+                    <span className="px-2 py-0.5 rounded-md font-mono text-[10px] font-bold bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-emerald-300">
+                      {activeTile.code}
+                    </span>
+                    <span
+                      className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold text-white shadow-xs"
+                      style={{ backgroundColor: activeTile.roleColor }}
+                    >
+                      {activeTile.roleLabel}
+                    </span>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${
+                        activeTile.status === 'MAINTENANCE'
+                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                          : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                      }`}
+                    >
+                      <i
+                        className={`fa-solid ${
+                          activeTile.status === 'MAINTENANCE' ? 'fa-wrench' : 'fa-circle-check'
+                        } mr-1 text-[9px]`}
+                      />
+                      {activeTile.status === 'MAINTENANCE' ? 'MAINTENANCE · ปิดปรับปรุง' : 'ACTIVE · พร้อมใช้งาน'}
+                    </span>
+                    {activeTile.kind === 'admin' && activeTile.pendingCount > 0 && (
+                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-rose-500 text-white shadow-xs">
+                        คำขอรีเซ็ต {activeTile.pendingCount} รายการ
+                      </span>
+                    )}
+                    {activeTile.kind === 'webapp' && activeTile.expiresAt && (
+                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100/90 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                        <i className="fa-regular fa-clock mr-1" />
+                        สิทธิ์ถึง {formatThaiDate(activeTile.expiresAt, 'short')}
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="text-xs sm:text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {activeTile.description}
+                  </p>
+                </div>
+              </div>
+
+              {/* Keyboard Hint + Prominent Launch Button */}
+              <div className="flex flex-wrap sm:flex-nowrap items-center justify-between md:justify-end gap-3 shrink-0">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/70 dark:bg-slate-800/80 border border-slate-200/80 dark:border-emerald-800/50 text-[11px] font-mono font-bold text-slate-500 dark:text-emerald-200/80">
+                  <i className="fa-regular fa-keyboard text-[#00744B] dark:text-emerald-400" />
+                  ← ↑ ↓ → / Enter
+                </span>
+
+                <button
+                  type="button"
+                  disabled={Boolean(launchingId) || activeTile.status === 'MAINTENANCE'}
+                  onClick={() => void handleActivateTile(activeTile)}
+                  className="bma-btn-primary px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold shadow-md whitespace-nowrap"
+                >
+                  {launchingId === activeTile.id ? (
+                    <>
+                      <i className="fa-solid fa-spinner fa-spin" />
+                      <span>กำลังเปิดระบบ...</span>
+                    </>
+                  ) : (
+                    <>
+                      <i className="fa-solid fa-arrow-up-right-from-square" />
+                      <span>เปิดใช้งานระบบ</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
+              <span className="font-bold text-[#005C3B] dark:text-emerald-300">
+                {settings.bureau_name || 'Portal SSO'}
+              </span>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                {settings.organization_name}
+              </span>
+            </div>
+          )}
+        </div>
+      </footer>
 
       {/* Modals preserved outside AdminShell */}
       <MyProfileModal open={myProfileOpen} onClose={() => setMyProfileOpen(false)} />

@@ -60,6 +60,14 @@ export const userService = {
     );
   },
 
+  async deleteUser(userId: string): Promise<void> {
+    await invokeEdgeFunction<{ success: boolean; deleted_user_id?: string }>(
+      'portal-admin-users',
+      '/delete-user',
+      { method: 'POST', body: { user_id: userId } }
+    );
+  },
+
   async assignRoleAndScope(
     userId: string,
     role: CoreRole,

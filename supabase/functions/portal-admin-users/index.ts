@@ -3,6 +3,8 @@ import { createAdminClient, resolveAuthenticatedActor } from '../_shared/auth.ts
 import { isPersonnelInActorScope } from '../_shared/scopeGuard.ts';
 import { generateRandomToken, sha256Hex } from '../_shared/crypto.ts';
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 Deno.serve(async (req: Request) => {
   const preflight = handleCorsPreflight(req);
   if (preflight) return preflight;
@@ -141,6 +143,255 @@ Deno.serve(async (req: Request) => {
       if (updErr) return jsonResponse({ success: false, message: updErr.message }, 500);
 
       return jsonResponse({ success: true, api_key: rawKey, api_key_prefix: keyPrefix });
+    }
+
+    if (action === 'delete-user' && req.method === 'POST') {
+      if (actor.role !== 'SUPERADMIN') {
+        return jsonResponse(
+          {
+            success: false,
+            code: 'FORBIDDEN_ROLE',
+            message: 'เฉพาะผู้ดูแลระบบสูงสุด (SUPERADMIN) เท่านั้นที่สามารถลบบัญชีผู้ใช้งานได้',
+          },
+          403
+        );
+      }
+
+      const body = await req.json().catch(() => ({}));
+      const userId = String(body?.user_id || '').trim();
+      if (!userId) {
+        return jsonResponse(
+          { success: false, code: 'MISSING_USER_ID', message: 'กรุณาระบุ user_id' },
+          400
+        );
+      }
+      if (!UUID_RE.test(userId)) {
+        return jsonResponse(
+          { success: false, code: 'INVALID_USER_ID', message: 'รูปแบบ user_id ไม่ถูกต้อง' },
+          400
+        );
+      }
+      if (userId === actor.id) {
+        return jsonResponse(
+          {
+            success: false,
+            code: 'CANNOT_DELETE_SELF',
+            message: 'ไม่สามารถลบบัญชีผู้ใช้งานของตนเองได้',
+          },
+          400
+        );
+      }
+
+      const { data: target, error: targetErr } = await admin
+        .from('users')
+        .select('id, role, status, username, personnel_id')
+        .eq('id', userId)
+        .maybeSingle();
+      if (targetErr) {
+        return jsonResponse({ success: false, message: targetErr.message }, 500);
+      }
+      if (!target) {
+        return jsonResponse(
+          { success: false, code: 'USER_NOT_FOUND', message: 'ไม่พบบัญชีผู้ใช้งานที่ต้องการลบ' },
+          404
+        );
+      }
+
+      if (target.role === 'SUPERADMIN' && target.status === 'ACTIVE') {
+        const { count, error: countErr } = await admin
+          .from('users')
+          .select('id', { count: 'exact', head: true })
+          .eq('role', 'SUPERADMIN')
+          .eq('status', 'ACTIVE');
+        if (countErr) {
+          return jsonResponse({ success: false, message: countErr.message }, 500);
+        }
+        if ((count ?? 0) <= 1) {
+          return jsonResponse(
+            {
+              success: false,
+              code: 'LAST_SUPERADMIN',
+              message: 'ไม่สามารถลบบัญชีผู้ดูแลระบบสูงสุดคนสุดท้ายได้',
+            },
+            400
+          );
+        }
+      }
+
+      const { error: delAuthErr } = await admin.auth.admin.deleteUser(userId);
+      if (delAuthErr) {
+        return jsonResponse(
+          { success: false, code: 'DELETE_USER_FAILED', message: delAuthErr.message },
+          500
+        );
+      }
+
+      await admin.from('audit_logs').insert({
+        actor_user_id: actor.id,
+        action: 'DELETE_USER',
+        entity_type: 'users',
+        entity_id: userId,
+        detail: {
+          username: target.username,
+          role: target.role,
+          personnel_id: target.personnel_id ?? null,
+        },
+      });
+
+      return jsonResponse({ success: true, deleted_user_id: userId });
+    }
+
+    if (action === 'delete-personnel' && req.method === 'POST') {
+      const body = await req.json().catch(() => ({}));
+      const personnelId = String(body?.personnel_id || '').trim();
+      if (!personnelId) {
+        return jsonResponse(
+          { success: false, code: 'MISSING_PERSONNEL_ID', message: 'กรุณาระบุ personnel_id' },
+          400
+        );
+      }
+      if (!UUID_RE.test(personnelId)) {
+        return jsonResponse(
+          { success: false, code: 'INVALID_PERSONNEL_ID', message: 'รูปแบบ personnel_id ไม่ถูกต้อง' },
+          400
+        );
+      }
+
+      if (actor.personnel_id && actor.personnel_id === personnelId) {
+        return jsonResponse(
+          {
+            success: false,
+            code: 'CANNOT_DELETE_SELF',
+            message: 'ไม่สามารถลบข้อมูลบุคลากรและบัญชีของตนเองได้',
+          },
+          400
+        );
+      }
+
+      if (actor.role === 'ADMIN') {
+        const inScope = await isPersonnelInActorScope(admin, actor, personnelId);
+        if (!inScope) {
+          return jsonResponse(
+            {
+              success: false,
+              code: 'OUT_OF_ADMIN_SCOPE',
+              message: 'บุคลากรนี้อยู่นอกขอบเขตความรับผิดชอบของคุณ',
+            },
+            403
+          );
+        }
+      }
+
+      const { data: person, error: personErr } = await admin
+        .from('personnel')
+        .select('id')
+        .eq('id', personnelId)
+        .maybeSingle();
+      if (personErr) {
+        return jsonResponse({ success: false, message: personErr.message }, 500);
+      }
+      if (!person) {
+        return jsonResponse(
+          { success: false, code: 'PERSONNEL_NOT_FOUND', message: 'ไม่พบข้อมูลบุคลากรที่ต้องการลบ' },
+          404
+        );
+      }
+
+      const { data: linkedUser, error: linkedErr } = await admin
+        .from('users')
+        .select('id, role, status, username')
+        .eq('personnel_id', personnelId)
+        .maybeSingle();
+      if (linkedErr) {
+        return jsonResponse({ success: false, message: linkedErr.message }, 500);
+      }
+
+      if (linkedUser) {
+        if (linkedUser.id === actor.id) {
+          return jsonResponse(
+            {
+              success: false,
+              code: 'CANNOT_DELETE_SELF',
+              message: 'ไม่สามารถลบข้อมูลบุคลากรและบัญชีของตนเองได้',
+            },
+            400
+          );
+        }
+        if (actor.role === 'ADMIN' && linkedUser.role !== 'USER') {
+          return jsonResponse(
+            {
+              success: false,
+              code: 'FORBIDDEN_TARGET_ROLE',
+              message: 'ผู้ดูแลระบบไม่สามารถลบบุคลากรที่เชื่อมโยงกับบัญชีระดับ ADMIN หรือ SUPERADMIN ได้',
+            },
+            403
+          );
+        }
+        if (linkedUser.role === 'SUPERADMIN' && linkedUser.status === 'ACTIVE') {
+          const { count, error: countErr } = await admin
+            .from('users')
+            .select('id', { count: 'exact', head: true })
+            .eq('role', 'SUPERADMIN')
+            .eq('status', 'ACTIVE');
+          if (countErr) {
+            return jsonResponse({ success: false, message: countErr.message }, 500);
+          }
+          if ((count ?? 0) <= 1) {
+            return jsonResponse(
+              {
+                success: false,
+                code: 'LAST_SUPERADMIN',
+                message: 'ไม่สามารถลบบัญชีผู้ดูแลระบบสูงสุดคนสุดท้ายได้',
+              },
+              400
+            );
+          }
+        }
+      }
+
+      const { error: delPersErr } = await admin
+        .from('personnel')
+        .delete()
+        .eq('id', personnelId);
+      if (delPersErr) {
+        const status = delPersErr.code === '23503' ? 409 : 500;
+        const code = delPersErr.code === '23503' ? 'PERSONNEL_IN_USE' : 'DELETE_PERSONNEL_FAILED';
+        return jsonResponse(
+          { success: false, code, message: delPersErr.message },
+          status
+        );
+      }
+
+      if (linkedUser) {
+        const { error: delAuthErr } = await admin.auth.admin.deleteUser(linkedUser.id);
+        if (delAuthErr) {
+          return jsonResponse(
+            {
+              success: false,
+              code: 'DELETE_LINKED_USER_FAILED',
+              message: `ลบข้อมูลบุคลากรแล้ว แต่ไม่สามารถลบบัญชีผู้ใช้ที่เชื่อมโยงได้: ${delAuthErr.message}`,
+            },
+            500
+          );
+        }
+      }
+
+      await admin.from('audit_logs').insert({
+        actor_user_id: actor.id,
+        action: linkedUser ? 'DELETE_PERSONNEL_WITH_USER' : 'DELETE_PERSONNEL',
+        entity_type: 'personnel',
+        entity_id: personnelId,
+        detail: {
+          deleted_user_id: linkedUser?.id ?? null,
+          deleted_username: linkedUser?.username ?? null,
+        },
+      });
+
+      return jsonResponse({
+        success: true,
+        deleted_personnel_id: personnelId,
+        deleted_user_id: linkedUser?.id ?? null,
+      });
     }
 
     return jsonResponse({ success: false, message: 'Unknown action' }, 404);
