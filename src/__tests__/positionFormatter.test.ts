@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   cleanDisplaySegment,
@@ -20,7 +22,88 @@ describe('positionFormatter', () => {
     expect(formatCivilServantPosition('พนักงานขับรถยนต์', 'ไม่มีระดับ', 'ลูกจ้างประจำ')).toBe(
       'พนักงานขับรถยนต์'
     );
+    expect(formatCivilServantPosition('เจ้าพนักงานเทศกิจ', 'ปฏิบัติการ', 'ทั่วไป')).toBe(
+      'เจ้าพนักงานเทศกิจปฏิบัติการ'
+    );
+    expect(
+      formatCivilServantPosition('เจ้าพนักงานเทศกิจ', 'ปฏิบัติการ', 'ประเภททั่วไป', {
+        positionTypeCode: 'GENERAL',
+      })
+    ).toBe('เจ้าพนักงานเทศกิจปฏิบัติการ');
     expect(formatCivilServantPosition('', '')).toBe('-');
+  });
+
+  it('inserts a single space between position and level for Permanent Employees (ลูกจ้างประจำ) with idempotent guard', () => {
+    expect(
+      formatCivilServantPosition('พนักงานเทศกิจ', 'ส 2', 'ลูกจ้างประจำ', {
+        positionTypeCode: 'PERMANENTEMPLOYEE',
+      })
+    ).toBe('พนักงานเทศกิจ ส 2');
+
+    expect(
+      formatCivilServantPosition('พนักงานขับรถยนต์', 'ส 2', null, {
+        positionTypeCode: 'PERMANENT_EMPLOYEE',
+      })
+    ).toBe('พนักงานขับรถยนต์ ส 2');
+
+    expect(
+      formatCivilServantPosition('นายท้ายเรือ', 'ส 2', 'ลูกจ้างประจำ')
+    ).toBe('นายท้ายเรือ ส 2');
+
+    expect(
+      formatCivilServantPosition('พนักงานเทศกิจ', 'ระดับ ส 2', 'ลูกจ้าง')
+    ).toBe('พนักงานเทศกิจ ส 2');
+
+    expect(
+      formatCivilServantPosition('พนักงานเทศกิจ', 'ส 2', null, {
+        positionTypeCode: 'PERM_EMP',
+      })
+    ).toBe('พนักงานเทศกิจ ส 2');
+
+    expect(
+      formatCivilServantPosition('พนักงานเทศกิจ', 'ส 2', null, {
+        positionTypeCode: 'EMPLOYEE',
+      })
+    ).toBe('พนักงานเทศกิจ ส 2');
+
+    // Case-insensitive / padded code and partial Thai type name
+    expect(
+      formatCivilServantPosition('พนักงานเทศกิจ', 'ส 2', null, {
+        positionTypeCode: ' permanentemployee ',
+      })
+    ).toBe('พนักงานเทศกิจ ส 2');
+
+    expect(
+      formatCivilServantPosition('พนักงานเทศกิจ', 'ส 2', ' ประเภทลูกจ้างประจำ ')
+    ).toBe('พนักงานเทศกิจ ส 2');
+
+    // Non-permanent temporary employee ("ลูกจ้างชั่วคราว") must NOT match permanent-employee spacing rule
+    expect(
+      formatCivilServantPosition('พนักงานทั่วไป', 'ระดับ 1', 'ลูกจ้างชั่วคราว')
+    ).toBe('พนักงานทั่วไป1');
+
+    // Idempotent guard: do not duplicate level if position already ends with level
+    expect(
+      formatCivilServantPosition('พนักงานเทศกิจ ส 2', 'ส 2', 'ลูกจ้างประจำ', {
+        positionTypeCode: 'PERMANENTEMPLOYEE',
+      })
+    ).toBe('พนักงานเทศกิจ ส 2');
+  });
+
+  it('keeps Migration 022 SQL fn_format_position_display in 1:1 parity with positionFormatter.ts', () => {
+    const sql022 = readFileSync(
+      resolve(process.cwd(), 'supabase/migrations/022_position_display_perm_emp_space.sql'),
+      'utf8'
+    );
+    expect(sql022).toContain('CREATE OR REPLACE FUNCTION public.fn_format_position_display(');
+    expect(sql022).toContain('public.fn_clean_display_segment(');
+    expect(sql022).toContain('IMMUTABLE');
+    expect(sql022).toContain("v_tcode IN ('PERMANENTEMPLOYEE', 'PERMANENT_EMPLOYEE', 'PERM_EMP', 'EMPLOYEE')");
+    expect(sql022).toContain("v_tname LIKE '%ลูกจ้างประจำ%'");
+    expect(sql022).toContain("v_tname = 'ลูกจ้าง'");
+    expect(sql022).toContain("RETURN v_pos || ' ' || v_lvl;");
+    expect(sql022).toContain('RETURN v_pos || v_lvl;');
+    expect(sql022).toContain('GRANT EXECUTE ON FUNCTION public.fn_format_position_display(');
   });
 
   it('formats all 7 BMA executive / managerial / unit-head examples with Lv1–Lv4 org suffix and no "ระดับ..." suffix', () => {

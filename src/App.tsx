@@ -246,6 +246,20 @@ function AppRoutes() {
 export default function App() {
   const { mode, basename } = getAppRouterConfig();
   if (mode === 'browser') {
+    if (
+      typeof window !== 'undefined' &&
+      window.location.pathname === '/' &&
+      window.location.hash.startsWith('#/')
+    ) {
+      const recoveredPath = window.location.hash.slice(1);
+      if (!recoveredPath.startsWith('//') && !recoveredPath.startsWith('/\\')) {
+        try {
+          window.history.replaceState(null, '', recoveredPath);
+        } catch {
+          // Ignore malformed hash or restricted History API
+        }
+      }
+    }
     return (
       <BrowserRouter basename={basename === '/' ? undefined : basename}>
         <AppRoutes />

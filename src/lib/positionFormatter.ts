@@ -18,6 +18,12 @@ export interface PositionOrgContext {
 
 const GENERIC_ORG_PREFIXES = ['สำนักงาน', 'กลุ่มงาน', 'สำนัก', 'กอง', 'ส่วน', 'ฝ่าย'] as const;
 const MEANINGLESS_DISPLAY_VALUES = new Set(['', '-', 'ไม่มี', 'ไม่มีระดับ', 'ไม่ระบุ']);
+const PERMANENT_EMPLOYEE_TYPE_CODES = new Set([
+  'PERMANENTEMPLOYEE',
+  'PERMANENT_EMPLOYEE',
+  'PERM_EMP',
+  'EMPLOYEE',
+]);
 
 export function isMeaninglessDisplayValue(val?: string | null): boolean {
   const clean = String(val ?? '').trim();
@@ -176,6 +182,17 @@ export function formatCivilServantPosition(
   // Avoid duplicating level if already suffixed in position name
   if (pos.endsWith(lvl)) {
     return pos;
+  }
+
+  // Permanent Employee ("ลูกจ้างประจำ"): single space between position and level (e.g. "พนักงานเทศกิจ ส 2")
+  const tCode = String(orgContext?.positionTypeCode || '').trim().toUpperCase();
+  const isPermanentEmployee =
+    PERMANENT_EMPLOYEE_TYPE_CODES.has(tCode) ||
+    type.includes('ลูกจ้างประจำ') ||
+    type === 'ลูกจ้าง';
+
+  if (isPermanentEmployee) {
+    return `${pos} ${lvl}`;
   }
 
   return `${pos}${lvl}`;

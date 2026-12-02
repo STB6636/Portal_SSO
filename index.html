@@ -31,7 +31,7 @@
   <!-- Preserves Supabase Auth PKCE keys (sb-*) & portal_sso_* keys so version bumps never force-logout active SSO users -->
   <script>
     (function () {
-      var CURRENT_APP_BUILD = '20261201_92d162de';
+      var CURRENT_APP_BUILD = '20261202_55476d38';
       var BUILD_STORAGE_KEY = 'portal_sso_app_build';
       var RELOAD_GUARD_KEY = 'portal_sso_reloaded_build';
       var PRESERVE_PREFIXES = ['sb-', 'portal_sso_'];
@@ -101,7 +101,8 @@
       async function checkRemoteVersion() {
         try {
           if (window.location.protocol === 'file:') return;
-          var verUrl = new URL('./version.json?_t=' + Date.now(), window.location.href).href;
+          var verPath = window.location.hostname.endsWith('github.io') ? './version.json' : '/version.json';
+          var verUrl = new URL(verPath + '?_t=' + Date.now(), window.location.href).href;
           var res = await fetch(verUrl, {
             cache: 'no-store',
             headers: {
