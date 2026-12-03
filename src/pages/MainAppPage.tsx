@@ -15,6 +15,7 @@ import { confirmLogout } from '@/lib/confirmHelpers';
 import { formatThaiDate } from '@/lib/thaiDate';
 import { cleanDisplaySegment, formatOrgDisplay } from '@/lib/positionFormatter';
 import { QUERY_KEYS } from '@/lib/queryClient';
+import { DEFAULT_TILE_PALETTE, resolveTilePalettes } from '@/lib/mainAppPalette';
 import { DriveImage } from '@/components/common/DriveImage';
 import { UnifiedNotificationBell } from '@/components/common/UnifiedNotificationBell';
 import { MyProfileModal } from '@/components/profile/MyProfileModal';
@@ -485,6 +486,10 @@ export default function MainAppPage() {
       divisionName: user?.division_name,
     }).full || cleanDisplaySegment(user?.bureau_name);
   const activeTile = tiles[focusedIndex] ?? tiles[0] ?? null;
+  const tilePalettes = useMemo(() => resolveTilePalettes(tiles), [tiles]);
+  const activePalette = activeTile
+    ? (tilePalettes[activeTile.id] ?? DEFAULT_TILE_PALETTE)
+    : DEFAULT_TILE_PALETTE;
 
   return (
     <div className="mainapp-pastel-canvas min-h-dvh flex flex-col justify-between relative overflow-x-hidden select-none">
@@ -669,102 +674,126 @@ export default function MainAppPage() {
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 w-full justify-items-stretch">
-            {tiles.map((tile, idx) => {
-              const isFocused = idx === focusedIndex;
-              const isLaunching = launchingId === tile.id;
-              const isMaint = tile.status === 'MAINTENANCE';
-
-              return (
-                <button
-                  key={tile.id}
-                  ref={(el) => {
-                    tileRefs.current[idx] = el;
-                  }}
-                  type="button"
-                  data-tile-id={tile.id}
-                  onMouseEnter={() => setFocusedIndex(idx)}
-                  onFocus={() => setFocusedIndex(idx)}
-                  onClick={(e) => void handleActivateTile(tile, e)}
-                  disabled={isLaunching}
-                  style={{
-                    background: tile.iconUrl
-                      ? undefined
-                      : `linear-gradient(135deg, ${tile.accent} 0%, ${tile.accent}DD 100%)`,
-                  }}
-                  className={`mainapp-tile-card w-full min-h-[112px] sm:min-h-[124px] rounded-3xl px-4 py-4 flex items-center gap-3.5 text-left focus:outline-none border-2 ${
-                    tile.iconUrl
-                      ? 'bg-white/95 dark:bg-slate-900/90 text-slate-800 dark:text-white'
-                      : 'text-white'
-                  } ${
-                    isFocused
-                      ? 'is-focused border-white dark:border-emerald-300'
-                      : 'border-white/60 dark:border-white/15 opacity-95'
-                  } ${isMaint ? 'opacity-65 grayscale-[25%]' : ''}`}
+          <>
+            {/* Top Centered Large Active App Name ABOVE the Card Grid (fixed-height, zero layout shift) */}
+            {activeTile && (
+              <div
+                data-testid="mainapp-stage-title"
+                aria-live="polite"
+                className="min-h-[56px] sm:min-h-[64px] mb-5 sm:mb-6 flex flex-col items-center justify-center text-center px-2"
+              >
+                <h1
+                  title={activeTile.name}
+                  className="max-w-full line-clamp-1 text-xl sm:text-3xl font-black text-center tracking-tight text-slate-800 dark:text-white transition-all duration-200 leading-tight drop-shadow-xs"
                 >
-                  {/* Click Ripple */}
-                  {ripple && ripple.tileId === tile.id && (
-                    <span
-                      key={ripple.key}
-                      onAnimationEnd={() => setRipple(null)}
-                      className="mainapp-click-ripple"
-                      style={{ left: ripple.x, top: ripple.y }}
-                    />
-                  )}
+                  {activeTile.name}
+                </h1>
+                <span
+                  aria-hidden="true"
+                  className="mt-2 h-1 w-16 sm:w-24 rounded-full transition-colors duration-200"
+                  style={{ backgroundColor: activePalette.accent }}
+                />
+              </div>
+            )}
 
-                  {/* Top-Right Status / Pending Pill */}
-                  {tile.kind === 'admin' && tile.pendingCount > 0 ? (
-                    <span className="absolute top-2.5 right-3 min-w-[20px] h-5 px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center shadow">
-                      {tile.pendingCount > 99 ? '99+' : tile.pendingCount}
-                    </span>
-                  ) : isMaint ? (
-                    <span className="absolute top-2.5 right-3 px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-300 text-slate-950 shadow-xs">
-                      ปิดปรับปรุง
-                    </span>
-                  ) : null}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 w-full justify-items-stretch">
+              {tiles.map((tile, idx) => {
+                const isFocused = idx === focusedIndex;
+                const isLaunching = launchingId === tile.id;
+                const isMaint = tile.status === 'MAINTENANCE';
+                const palette = tilePalettes[tile.id] ?? DEFAULT_TILE_PALETTE;
 
-                  {/* Icon / Uploaded App Logo */}
-                  <div
-                    className={`w-13 h-13 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center shrink-0 overflow-hidden ${
-                      tile.iconUrl
-                        ? 'bg-slate-100/80 dark:bg-slate-800/80'
-                        : 'bg-white/20 backdrop-blur-xs border border-white/30'
-                    }`}
+                return (
+                  <button
+                    key={tile.id}
+                    ref={(el) => {
+                      tileRefs.current[idx] = el;
+                    }}
+                    type="button"
+                    data-tile-id={tile.id}
+                    onMouseEnter={() => setFocusedIndex(idx)}
+                    onFocus={() => setFocusedIndex(idx)}
+                    onClick={(e) => void handleActivateTile(tile, e)}
+                    disabled={isLaunching}
+                    style={
+                      {
+                        background: palette.gradient,
+                        '--tile-glow': palette.glow,
+                      } as React.CSSProperties
+                    }
+                    className={`mainapp-tile-card w-full min-h-[112px] sm:min-h-[124px] rounded-3xl px-4 py-4 flex items-center gap-3.5 text-left text-white focus:outline-none border-2 ${
+                      isFocused
+                        ? 'is-focused border-white dark:border-white/95'
+                        : 'border-white/55 dark:border-white/20 opacity-95'
+                    } ${isMaint ? 'opacity-65 grayscale-[25%]' : ''}`}
                   >
-                    {isLaunching ? (
-                      <i className="fa-solid fa-spinner fa-spin text-2xl" />
-                    ) : tile.iconUrl ? (
-                      <DriveImage
-                        src={tile.iconUrl}
-                        alt={tile.name}
-                        category="image"
-                        className="w-full h-full object-cover"
-                        fallback={<i className={`fa-solid ${tile.icon} text-2xl text-[#00744B]`} />}
+                    {/* Click Ripple */}
+                    {ripple && ripple.tileId === tile.id && (
+                      <span
+                        key={ripple.key}
+                        onAnimationEnd={() => setRipple(null)}
+                        className="mainapp-click-ripple"
+                        style={{ left: ripple.x, top: ripple.y }}
                       />
-                    ) : (
-                      <i className={`fa-solid ${tile.icon} text-2xl sm:text-3xl text-white drop-shadow-xs`} />
                     )}
-                  </div>
 
-                  {/* Tile Label + Role Pill */}
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <span className="block font-extrabold text-sm sm:text-[15px] leading-snug line-clamp-2">
-                      {tile.name}
-                    </span>
-                    <span
-                      className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    {/* Top-Right Status / Pending Pill */}
+                    {tile.kind === 'admin' && tile.pendingCount > 0 ? (
+                      <span className="absolute top-2.5 right-3 min-w-[20px] h-5 px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center shadow">
+                        {tile.pendingCount > 99 ? '99+' : tile.pendingCount}
+                      </span>
+                    ) : isMaint ? (
+                      <span className="absolute top-2.5 right-3 px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-300 text-slate-950 shadow-xs">
+                        ปิดปรับปรุง
+                      </span>
+                    ) : null}
+
+                    {/* Icon / Uploaded App Logo — always rendered in front of app name */}
+                    <div
+                      className={`w-13 h-13 sm:w-14 sm:h-14 flex items-center justify-center shrink-0 overflow-hidden ${
                         tile.iconUrl
-                          ? 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-emerald-300'
-                          : 'bg-black/20 text-white/95'
+                          ? 'bg-white/95 dark:bg-slate-900/90 p-1.5 rounded-xl shadow-sm'
+                          : 'rounded-2xl bg-white/20 backdrop-blur-xs border border-white/30'
                       }`}
                     >
-                      {tile.roleLabel}
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+                      {isLaunching ? (
+                        <i
+                          className={`fa-solid fa-spinner fa-spin text-2xl ${
+                            tile.iconUrl ? 'text-slate-700 dark:text-white' : 'text-white'
+                          }`}
+                        />
+                      ) : tile.iconUrl ? (
+                        <DriveImage
+                          src={tile.iconUrl}
+                          alt={tile.name}
+                          category="image"
+                          className="w-full h-full object-contain rounded-lg"
+                          fallback={
+                            <i
+                              className={`fa-solid ${tile.icon} text-2xl`}
+                              style={{ color: palette.accent }}
+                            />
+                          }
+                        />
+                      ) : (
+                        <i className={`fa-solid ${tile.icon} text-2xl sm:text-3xl text-white drop-shadow-xs`} />
+                      )}
+                    </div>
+
+                    {/* Tile Label + Role Pill */}
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <span className="block font-extrabold text-sm sm:text-[15px] leading-snug line-clamp-2 text-white drop-shadow-xs">
+                        {tile.name}
+                      </span>
+                      <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-black/20 text-white/95">
+                        {tile.roleLabel}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </>
         )}
       </main>
 
@@ -774,23 +803,31 @@ export default function MainAppPage() {
           {activeTile ? (
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="flex items-start gap-3.5 min-w-0 flex-1">
-                {/* Selected App Icon / Logo */}
+                {/* Selected App Icon / Logo — gradient synced with activePalette */}
                 <div
-                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center shrink-0 overflow-hidden shadow-xs border border-white/60 dark:border-emerald-700/50"
+                  data-testid="mainapp-footer-icon"
+                  className={`w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center shrink-0 overflow-hidden shadow-xs border border-white/60 dark:border-emerald-700/50 transition-all duration-200 ${
+                    activeTile.iconUrl ? 'p-1' : ''
+                  }`}
                   style={{
-                    background: activeTile.iconUrl
-                      ? undefined
-                      : `linear-gradient(135deg, ${activeTile.accent} 0%, ${activeTile.accent}DD 100%)`,
+                    background: activePalette.gradient,
                   }}
                 >
                   {activeTile.iconUrl ? (
-                    <DriveImage
-                      src={activeTile.iconUrl}
-                      alt={activeTile.name}
-                      category="image"
-                      className="w-full h-full object-cover bg-white"
-                      fallback={<i className={`fa-solid ${activeTile.icon} text-xl text-[#00744B]`} />}
-                    />
+                    <div className="w-full h-full rounded-xl bg-white/95 dark:bg-slate-900/90 p-1 flex items-center justify-center overflow-hidden">
+                      <DriveImage
+                        src={activeTile.iconUrl}
+                        alt={activeTile.name}
+                        category="image"
+                        className="w-full h-full object-contain"
+                        fallback={
+                          <i
+                            className={`fa-solid ${activeTile.icon} text-xl`}
+                            style={{ color: activePalette.accent }}
+                          />
+                        }
+                      />
+                    </div>
                   ) : (
                     <i className={`fa-solid ${activeTile.icon} text-xl sm:text-2xl text-white`} />
                   )}
@@ -806,10 +843,19 @@ export default function MainAppPage() {
                       {activeTile.code}
                     </span>
                     <span
-                      className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold text-white shadow-xs"
-                      style={{ backgroundColor: activeTile.roleColor }}
+                      data-testid="mainapp-footer-role-tag"
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-white/90 dark:bg-slate-800/90 text-slate-800 dark:text-white border shadow-xs"
+                      style={{ borderColor: activeTile.roleColor }}
                     >
-                      {activeTile.roleLabel}
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: activeTile.roleColor }}
+                      />
+                      <i
+                        className="fa-solid fa-shield-halved text-[11px]"
+                        style={{ color: activeTile.roleColor }}
+                      />
+                      <span>{activeTile.roleLabel}</span>
                     </span>
                     <span
                       className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${
@@ -838,7 +884,10 @@ export default function MainAppPage() {
                     )}
                   </div>
 
-                  <p className="text-xs sm:text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                  <p
+                    data-testid="mainapp-footer-description"
+                    className="text-xs sm:text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed"
+                  >
                     {activeTile.description}
                   </p>
                 </div>

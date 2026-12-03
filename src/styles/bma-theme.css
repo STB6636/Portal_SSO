@@ -672,15 +672,15 @@ html.dark .mainapp-pastel-canvas {
   transform: translateY(-4px) scale(1.025);
   box-shadow:
     0 0 0 3px rgba(255, 255, 255, 0.92),
-    0 18px 34px -10px rgba(0, 116, 75, 0.34);
+    0 18px 34px -10px var(--tile-glow, rgba(0, 116, 75, 0.34));
   z-index: 10;
 }
 
 html.dark .mainapp-tile-card:hover,
 html.dark .mainapp-tile-card.is-focused {
   box-shadow:
-    0 0 0 3px rgba(110, 231, 183, 0.85),
-    0 18px 34px -10px rgba(0, 0, 0, 0.55);
+    0 0 0 3px rgba(255, 255, 255, 0.85),
+    0 18px 34px -10px var(--tile-glow, rgba(0, 116, 75, 0.34));
 }
 
 .mainapp-footer-panel {
