@@ -25,6 +25,7 @@ const Kp7PrintPage = lazy(() => import('@/pages/Kp7PrintPage'));
 const ProfilePage = lazy(() => import('@/pages/ProfilePage'));
 const PersonnelPage = lazy(() => import('@/pages/admin/PersonnelPage'));
 const PersonnelImportPage = lazy(() => import('@/pages/admin/PersonnelImportPage'));
+const PersonnelPrintPage = lazy(() => import('@/pages/admin/PersonnelPrintPage'));
 const UsersPage = lazy(() => import('@/pages/admin/UsersPage'));
 const ResetRequestsPage = lazy(() => import('@/pages/admin/ResetRequestsPage'));
 const AppAccessPage = lazy(() => import('@/pages/admin/AppAccessPage'));
@@ -102,6 +103,14 @@ function AppRoutes() {
             element={
               <RouteGuard>
                 <Kp7PrintPage />
+              </RouteGuard>
+            }
+          />
+          <Route
+            path="/admin/personnel/print"
+            element={
+              <RouteGuard allowedRoles={['SUPERADMIN', 'ADMIN']}>
+                <PersonnelPrintPage />
               </RouteGuard>
             }
           />

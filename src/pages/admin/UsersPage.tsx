@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AdminLayout } from '@/components/layout/AdminLayout';
 import { OrgHierarchyFilter } from '@/components/common/OrgHierarchyFilter';
@@ -21,6 +21,11 @@ import {
   getAccountRoleTag,
   type AccountRoleTagId,
 } from '@/lib/masterDataSort';
+import {
+  buildEmploymentTypeChips,
+  buildPositionTypeChips,
+  matchesMultiSelect,
+} from '@/lib/personnelFilterUtils';
 import {
   cleanDisplaySegment,
   formatCivilServantPosition,
@@ -90,6 +95,8 @@ export default function UsersPage() {
   const [search, setSearch] = useState('');
   const [groupMode, setGroupMode] = useState<UserOrgGroupMode>('office_dept');
   const [selectedRoleTags, setSelectedRoleTags] = useState<string[]>([]);
+  const [selectedEmploymentTypeIds, setSelectedEmploymentTypeIds] = useState<string[]>([]);
+  const [selectedPositionTypeIds, setSelectedPositionTypeIds] = useState<string[]>([]);
   const [orgFilter, setOrgFilter] = useState<OrgFilterState>({
     bureauId: '',
     officeId: '',
@@ -116,10 +123,32 @@ export default function UsersPage() {
     queryFn: () => userService.listScopedUsers(),
   });
 
-  const { data: personnelRows = [] } = useQuery({
+  const {
+    data: personnelRows = [],
+    isFetching: isFetchingPersonnel,
+    refetch: refetchPersonnel,
+  } = useQuery({
     queryKey: QUERY_KEYS.personnel(),
     queryFn: () => personnelService.listDirectory(),
   });
+
+  const personnelById = useMemo(
+    () => new Map(personnelRows.map((p) => [p.id, p])),
+    [personnelRows]
+  );
+
+  const getUserEmploymentTypeId = useCallback(
+    (u: ScopedUserViewRow): string | null =>
+      u.personnel_id ? (personnelById.get(u.personnel_id)?.employment_type_id || null) : null,
+    [personnelById]
+  );
+
+  const getUserPositionTypeId = useCallback(
+    (u: ScopedUserViewRow): string | null =>
+      u.position_type_id ||
+      (u.personnel_id ? (personnelById.get(u.personnel_id)?.position_type_id || null) : null),
+    [personnelById]
+  );
 
   const unprovisionedPersonnel = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -130,6 +159,8 @@ export default function UsersPage() {
         if (orgFilter.officeId && p.office_id !== orgFilter.officeId) return false;
         if (orgFilter.departmentId && p.department_id !== orgFilter.departmentId) return false;
         if (orgFilter.divisionId && p.division_id !== orgFilter.divisionId) return false;
+        if (!matchesMultiSelect(selectedEmploymentTypeIds, p.employment_type_id)) return false;
+        if (!matchesMultiSelect(selectedPositionTypeIds, p.position_type_id)) return false;
         if (q) {
           const hay = `${p.full_name} ${p.cid} ${p.position_display || p.position_name || ''} ${p.office_name || ''} ${p.department_name || ''} ${p.division_name || ''}`.toLowerCase();
           if (!hay.includes(q)) return false;
@@ -137,7 +168,14 @@ export default function UsersPage() {
         return true;
       })
       .sort(hierarchyComparator);
-  }, [personnelRows, orgFilter, search, hierarchyComparator]);
+  }, [
+    personnelRows,
+    orgFilter,
+    selectedEmploymentTypeIds,
+    selectedPositionTypeIds,
+    search,
+    hierarchyComparator,
+  ]);
 
   const eligiblePersonnel = useMemo(() => {
     const q = provSearch.trim().toLowerCase();
@@ -152,7 +190,7 @@ export default function UsersPage() {
       .sort(hierarchyComparator);
   }, [personnelRows, provSearch, hierarchyComparator]);
 
-  // Step 1: Filter by Org Hierarchy + Search (used to compute live Role TAG counts)
+  // Step 1: Filter by Org Hierarchy + Search (base for 3-way faceted chip counts)
   const orgAndSearchFiltered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return users.filter((u) => {
@@ -169,34 +207,110 @@ export default function UsersPage() {
     });
   }, [users, orgFilter, search, settings.bureau_name]);
 
-  // Role TAG Multi-Select Chips
+  // 3-Way Faceted Multi-Select Chips (Role TAG / ประเภทบุคลากร / ประเภทตำแหน่ง)
+  const roleTagBase = useMemo(
+    () =>
+      orgAndSearchFiltered.filter(
+        (u) =>
+          matchesMultiSelect(selectedEmploymentTypeIds, getUserEmploymentTypeId(u)) &&
+          matchesMultiSelect(selectedPositionTypeIds, getUserPositionTypeId(u))
+      ),
+    [
+      orgAndSearchFiltered,
+      selectedEmploymentTypeIds,
+      selectedPositionTypeIds,
+      getUserEmploymentTypeId,
+      getUserPositionTypeId,
+    ]
+  );
+
   const roleTagOptions = useMemo<TagChipOption[]>(
     () => [
       {
         id: 'ALL',
         label: 'ทั้งหมด',
-        count: orgAndSearchFiltered.length,
+        count: roleTagBase.length,
         colorHex: '#00744B',
         icon: 'fa-layer-group',
       },
       ...ROLE_TAG_META.map((meta) => ({
         id: meta.id,
         label: meta.label,
-        count: orgAndSearchFiltered.filter((u) => getAccountRoleTag(u) === meta.id).length,
+        count: roleTagBase.filter((u) => getAccountRoleTag(u) === meta.id).length,
         colorHex: meta.colorHex,
       })),
     ],
-    [orgAndSearchFiltered]
+    [roleTagBase]
   );
 
-  // Step 2: Filter by selected Role TAGs
+  const employmentTypeBase = useMemo(
+    () =>
+      orgAndSearchFiltered.filter(
+        (u) =>
+          matchesMultiSelect(selectedRoleTags, getAccountRoleTag(u)) &&
+          matchesMultiSelect(selectedPositionTypeIds, getUserPositionTypeId(u))
+      ),
+    [
+      orgAndSearchFiltered,
+      selectedRoleTags,
+      selectedPositionTypeIds,
+      getUserPositionTypeId,
+    ]
+  );
+
+  const employmentTypeOptions = useMemo<TagChipOption[]>(
+    () =>
+      buildEmploymentTypeChips(
+        employmentTypeBase,
+        master.itemsByCategoryCode['EMPLOYMENT_TYPE'] ?? [],
+        getUserEmploymentTypeId
+      ),
+    [employmentTypeBase, master.itemsByCategoryCode, getUserEmploymentTypeId]
+  );
+
+  const positionTypeBase = useMemo(
+    () =>
+      orgAndSearchFiltered.filter(
+        (u) =>
+          matchesMultiSelect(selectedRoleTags, getAccountRoleTag(u)) &&
+          matchesMultiSelect(selectedEmploymentTypeIds, getUserEmploymentTypeId(u))
+      ),
+    [
+      orgAndSearchFiltered,
+      selectedRoleTags,
+      selectedEmploymentTypeIds,
+      getUserEmploymentTypeId,
+    ]
+  );
+
+  const positionTypeOptions = useMemo<TagChipOption[]>(
+    () =>
+      buildPositionTypeChips(
+        positionTypeBase,
+        master.positionTypes,
+        getUserPositionTypeId
+      ),
+    [positionTypeBase, master.positionTypes, getUserPositionTypeId]
+  );
+
+  // Step 2: Filter by selected Role TAGs + Employment Type + Position Type
   const filtered = useMemo(() => {
-    const base =
-      selectedRoleTags.length === 0
-        ? orgAndSearchFiltered
-        : orgAndSearchFiltered.filter((u) => selectedRoleTags.includes(getAccountRoleTag(u)));
+    const base = orgAndSearchFiltered.filter(
+      (u) =>
+        matchesMultiSelect(selectedRoleTags, getAccountRoleTag(u)) &&
+        matchesMultiSelect(selectedEmploymentTypeIds, getUserEmploymentTypeId(u)) &&
+        matchesMultiSelect(selectedPositionTypeIds, getUserPositionTypeId(u))
+    );
     return [...base].sort(userRoleComparator);
-  }, [orgAndSearchFiltered, selectedRoleTags, userRoleComparator]);
+  }, [
+    orgAndSearchFiltered,
+    selectedRoleTags,
+    selectedEmploymentTypeIds,
+    selectedPositionTypeIds,
+    getUserEmploymentTypeId,
+    getUserPositionTypeId,
+    userRoleComparator,
+  ]);
 
   // Step 3: Group by Org Hierarchy (ordered strictly via flattenOrgUnitsInTreeOrder)
   // and sort rows inside each group by SuperAdmin -> Admin Lv2 -> Admin Lv3 -> User
@@ -573,11 +687,16 @@ export default function UsersPage() {
               </button>
               <button
                 type="button"
-                onClick={() => void refetch()}
-                disabled={isFetching}
+                onClick={() => {
+                  void refetch();
+                  void refetchPersonnel();
+                }}
+                disabled={isFetching || isFetchingPersonnel}
                 className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition inline-flex items-center gap-1.5"
               >
-                <i className={`fa-solid fa-rotate ${isFetching ? 'fa-spin' : ''}`} />
+                <i
+                  className={`fa-solid fa-rotate ${isFetching || isFetchingPersonnel ? 'fa-spin' : ''}`}
+                />
                 รีเฟรช
               </button>
             </div>
@@ -632,6 +751,32 @@ export default function UsersPage() {
                 options={roleTagOptions}
                 activeIds={selectedRoleTags}
                 onChange={setSelectedRoleTags}
+              />
+            </div>
+
+            {/* Employment Type Multi-Select Filter Chips */}
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+              <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                <i className="fa-solid fa-id-badge mr-1 text-[#00744B]" />
+                กรองตามประเภทบุคลากร (เลือกได้หลายรายการพร้อมกัน):
+              </p>
+              <StatusTagChips
+                options={employmentTypeOptions}
+                activeIds={selectedEmploymentTypeIds}
+                onChange={setSelectedEmploymentTypeIds}
+              />
+            </div>
+
+            {/* Position Type Multi-Select Filter Chips */}
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+              <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                <i className="fa-solid fa-briefcase mr-1 text-[#00744B]" />
+                กรองตามประเภทตำแหน่ง (เลือกได้หลายรายการพร้อมกัน):
+              </p>
+              <StatusTagChips
+                options={positionTypeOptions}
+                activeIds={selectedPositionTypeIds}
+                onChange={setSelectedPositionTypeIds}
               />
             </div>
           </div>

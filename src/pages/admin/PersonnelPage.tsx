@@ -7,6 +7,10 @@ import { StatusTagChips } from '@/components/common/StatusTagChips';
 import { PersonnelFormModal } from '@/components/admin/PersonnelFormModal';
 import { PersonnelProfileModal } from '@/components/personnel/PersonnelProfileModal';
 import { openKp7PrintTab } from '@/features/kp7-canvas/kp7Navigation';
+import {
+  openPersonnelPrintTab,
+  toSlimPersonnelPrintRows,
+} from '@/features/personnel-print/personnelPrintNavigation';
 import { deleteFromGoogleDrive } from '@/services/driveStorageService';
 import { useSettings } from '@/contexts/SettingsContext';
 import { useMasterData } from '@/hooks/useMasterData';
@@ -17,6 +21,11 @@ import { downloadDynamicExcelTemplate } from '@/features/import-grid/DynamicExce
 import { IMPORT_COLUMNS } from '@/features/import-grid/importColumnsConfig';
 import { loadExcelJS } from '@/lib/vendorBridge';
 import { compareLookupItems, createPersonnelHierarchyComparator } from '@/lib/masterDataSort';
+import {
+  buildEmploymentTypeChips,
+  buildPositionTypeChips,
+  matchesMultiSelect,
+} from '@/lib/personnelFilterUtils';
 import {
   cleanDisplaySegment,
   formatCivilServantPosition,
@@ -107,6 +116,8 @@ export default function PersonnelPage() {
 
   const [search, setSearch] = useState('');
   const [selectedStatusIds, setSelectedStatusIds] = useState<string[]>([]);
+  const [selectedEmploymentTypeIds, setSelectedEmploymentTypeIds] = useState<string[]>([]);
+  const [selectedPositionTypeIds, setSelectedPositionTypeIds] = useState<string[]>([]);
   const [orgFilter, setOrgFilter] = useState<OrgFilterState>({
     bureauId: '',
     officeId: '',
@@ -164,22 +175,85 @@ export default function PersonnelPage() {
 
   const isAllMode = selectedStatusIds.length === 0;
 
+  // 3-way faceted filtering:
+  // 1) Status chips count against (org + search) filtered by employmentType AND positionType
+  const baseForStatusChips = useMemo(
+    () =>
+      orgAndSearchFiltered.filter(
+        (r) =>
+          matchesMultiSelect(selectedEmploymentTypeIds, r.employment_type_id) &&
+          matchesMultiSelect(selectedPositionTypeIds, r.position_type_id)
+      ),
+    [orgAndSearchFiltered, selectedEmploymentTypeIds, selectedPositionTypeIds]
+  );
+
+  const workingForStatusChips = useMemo(
+    () => baseForStatusChips.filter(isWorkingPersonnel),
+    [baseForStatusChips]
+  );
+
   const statusChips = useMemo(
     () => [
       {
         id: 'ALL',
         label: 'ทั้งหมด (ปฏิบัติงาน)',
-        count: workingOrgAndSearchFiltered.length,
+        count: workingForStatusChips.length,
         colorHex: '#00744B',
       },
       ...sortedStatuses.map((st) => ({
         id: st.id,
         label: st.name_th,
-        count: orgAndSearchFiltered.filter((r) => r.status_id === st.id).length,
+        count: baseForStatusChips.filter((r) => r.status_id === st.id).length,
         colorHex: st.color_hex || '#00744B',
       })),
     ],
-    [sortedStatuses, orgAndSearchFiltered, workingOrgAndSearchFiltered]
+    [sortedStatuses, baseForStatusChips, workingForStatusChips]
+  );
+
+  // Status-scoped base for employmentType & positionType facets
+  const statusScopedBase = useMemo(() => {
+    if (isAllMode) return workingOrgAndSearchFiltered;
+    return orgAndSearchFiltered.filter((r) =>
+      matchesMultiSelect(selectedStatusIds, r.status_id)
+    );
+  }, [isAllMode, workingOrgAndSearchFiltered, orgAndSearchFiltered, selectedStatusIds]);
+
+  // 2) Employment Type chips count against statusScoped(base) filtered by positionType
+  const baseForEmploymentChips = useMemo(
+    () =>
+      statusScopedBase.filter((r) =>
+        matchesMultiSelect(selectedPositionTypeIds, r.position_type_id)
+      ),
+    [statusScopedBase, selectedPositionTypeIds]
+  );
+
+  const employmentTypeChips = useMemo(
+    () =>
+      buildEmploymentTypeChips(
+        baseForEmploymentChips,
+        master.itemsByCategoryCode['EMPLOYMENT_TYPE'] ?? [],
+        (r) => r.employment_type_id
+      ),
+    [baseForEmploymentChips, master.itemsByCategoryCode]
+  );
+
+  // 3) Position Type chips count against statusScoped(base) filtered by employmentType
+  const baseForPositionTypeChips = useMemo(
+    () =>
+      statusScopedBase.filter((r) =>
+        matchesMultiSelect(selectedEmploymentTypeIds, r.employment_type_id)
+      ),
+    [statusScopedBase, selectedEmploymentTypeIds]
+  );
+
+  const positionTypeChips = useMemo(
+    () =>
+      buildPositionTypeChips(
+        baseForPositionTypeChips,
+        master.positionTypes ?? [],
+        (r) => r.position_type_id
+      ),
+    [baseForPositionTypeChips, master.positionTypes]
   );
 
   // Default "ทั้งหมด (ปฏิบัติงาน)" shows ONLY working statuses (ปฏิบัติราชการ + ช่วยราชการ).
@@ -191,7 +265,7 @@ export default function PersonnelPage() {
       : sortedStatuses.filter((st) => selectedStatusIds.includes(st.id));
 
     const sections: StatusTableSection[] = targetStatuses.map((st) => {
-      const sourceRows = isAllMode ? workingOrgAndSearchFiltered : orgAndSearchFiltered;
+      const sourceRows = isAllMode ? workingForStatusChips : baseForStatusChips;
       const sectionRows = sourceRows.filter((r) => r.status_id === st.id);
       return {
         id: st.id,
@@ -204,7 +278,7 @@ export default function PersonnelPage() {
 
     if (isAllMode) {
       const placedIds = new Set(sections.flatMap((sec) => sec.rows.map((r) => r.id)));
-      const unassignedWorkingRows = workingOrgAndSearchFiltered.filter(
+      const unassignedWorkingRows = workingForStatusChips.filter(
         (r) => !placedIds.has(r.id)
       );
       if (unassignedWorkingRows.length > 0) {
@@ -219,7 +293,7 @@ export default function PersonnelPage() {
     }
 
     return sections;
-  }, [isAllMode, selectedStatusIds, sortedStatuses, orgAndSearchFiltered, workingOrgAndSearchFiltered]);
+  }, [isAllMode, selectedStatusIds, sortedStatuses, baseForStatusChips, workingForStatusChips]);
 
   const filtered = useMemo(
     () => tableSections.flatMap((sec) => sec.rows),
@@ -376,6 +450,54 @@ export default function PersonnelPage() {
     }
   };
 
+  const handlePrintRosterPdf = () => {
+    if (filtered.length === 0) {
+      showToast('ไม่พบข้อมูลบุคลากรตามเงื่อนไขที่เลือก', 'warning');
+      return;
+    }
+
+    const summaryParts: string[] = [];
+    if (selectedStatusIds.length > 0) {
+      const labels = statusChips
+        .filter((c) => selectedStatusIds.includes(c.id))
+        .map((c) => c.label);
+      if (labels.length > 0) summaryParts.push(`สถานะ: ${labels.join(', ')}`);
+    }
+    if (selectedEmploymentTypeIds.length > 0) {
+      const labels = employmentTypeChips
+        .filter((c) => selectedEmploymentTypeIds.includes(c.id))
+        .map((c) => c.label);
+      if (labels.length > 0) summaryParts.push(`ประเภทบุคลากร: ${labels.join(', ')}`);
+    }
+    if (selectedPositionTypeIds.length > 0) {
+      const labels = positionTypeChips
+        .filter((c) => selectedPositionTypeIds.includes(c.id))
+        .map((c) => c.label);
+      if (labels.length > 0) summaryParts.push(`ประเภทตำแหน่ง: ${labels.join(', ')}`);
+    }
+
+    const deepestOrgId =
+      orgFilter.divisionId || orgFilter.departmentId || orgFilter.officeId || orgFilter.bureauId;
+    if (deepestOrgId) {
+      const orgUnit = master.orgUnits.find((u) => u.id === deepestOrgId);
+      if (orgUnit?.name_th) summaryParts.push(`สังกัด: ${orgUnit.name_th}`);
+    }
+
+    if (search.trim()) {
+      summaryParts.push(`คำค้น: "${search.trim()}"`);
+    }
+
+    const filterSummary =
+      summaryParts.length > 0 ? summaryParts.join(' · ') : 'บุคลากรปฏิบัติงานทั้งหมด';
+
+    openPersonnelPrintTab({
+      rows: toSlimPersonnelPrintRows(filtered, formatRowPosition),
+      filterSummary,
+      organizationName: settings.organization_name,
+      bureauName: settings.bureau_name,
+    });
+  };
+
   return (
     <AdminLayout
       title="ข้อมูลบุคลากร"
@@ -431,6 +553,15 @@ export default function PersonnelPage() {
 
               <button
                 type="button"
+                onClick={handlePrintRosterPdf}
+                className="px-3.5 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-extrabold shadow-sm transition inline-flex items-center gap-1.5"
+              >
+                <i className="fa-solid fa-print" />
+                พิมพ์/ส่งออก PDF
+              </button>
+
+              <button
+                type="button"
                 disabled={downloadingTpl}
                 onClick={async () => {
                   setDownloadingTpl(true);
@@ -475,6 +606,28 @@ export default function PersonnelPage() {
                 options={statusChips}
                 activeIds={selectedStatusIds}
                 onChange={setSelectedStatusIds}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-bold text-slate-500">
+                กรองตามประเภทบุคลากร (เลือกได้หลายรายการพร้อมกัน):
+              </div>
+              <StatusTagChips
+                options={employmentTypeChips}
+                activeIds={selectedEmploymentTypeIds}
+                onChange={setSelectedEmploymentTypeIds}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-bold text-slate-500">
+                กรองตามประเภทตำแหน่ง (เลือกได้หลายรายการพร้อมกัน):
+              </div>
+              <StatusTagChips
+                options={positionTypeChips}
+                activeIds={selectedPositionTypeIds}
+                onChange={setSelectedPositionTypeIds}
               />
             </div>
           </div>

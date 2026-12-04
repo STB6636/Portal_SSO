@@ -733,7 +733,8 @@ html.dark .mainapp-footer-panel {
 /* ============================================================================
  * Dedicated KP.7 Print Page (/kp7/print/:personnelId) — Exact A4 Print Sheets
  * ============================================================================ */
-.kp7-print-only {
+.kp7-print-only,
+.portal-print-only {
   display: none;
 }
 
@@ -752,11 +753,14 @@ html.dark .mainapp-footer-panel {
     print-color-adjust: exact !important;
   }
 
-  .kp7-no-print {
+  .kp7-no-print,
+  .portal-screen-only,
+  #bmaToastWrapper {
     display: none !important;
   }
 
-  .kp7-print-only {
+  .kp7-print-only,
+  .portal-print-only {
     display: block !important;
   }
 
@@ -770,12 +774,24 @@ html.dark .mainapp-footer-panel {
     break-after: page;
   }
 
-  .kp7-print-sheet:last-child {
+  .portal-print-sheet-landscape {
+    width: 297mm;
+    height: 210mm;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    page-break-after: always;
+    break-after: page;
+  }
+
+  .kp7-print-sheet:last-child,
+  .portal-print-sheet-landscape:last-child {
     page-break-after: auto;
     break-after: auto;
   }
 
-  .kp7-print-sheet img {
+  .kp7-print-sheet img,
+  .portal-print-sheet-landscape img {
     width: 100%;
     height: 100%;
     display: block;
