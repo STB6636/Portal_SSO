@@ -1120,12 +1120,14 @@ export async function renderKp7Page1(
   if (options.includeOwnerSignature && person.signature_path) {
     const sigImg = await loadSignatureForCanvas(person.signature_path, options);
     if (sigImg) {
-      const maxSigW = 420;
-      const maxSigH = 124;
-      const scale = Math.min(maxSigW / sigImg.naturalWidth, maxSigH / sigImg.naturalHeight, 1);
+      const maxSigW = 560;
+      const maxSigH = 280;
+      const scale = Math.min(maxSigW / sigImg.naturalWidth, maxSigH / sigImg.naturalHeight, 2.0);
       const drawW = sigImg.naturalWidth * scale;
       const drawH = sigImg.naturalHeight * scale;
-      ctx.drawImage(sigImg, leftCenterX - drawW / 2 + 24, sigTop + 148 - drawH, drawW, drawH);
+      const drawX = leftCenterX - drawW / 2 + 24;
+      const drawY = (sigTop + 166) - drawH * 0.72;
+      ctx.drawImage(sigImg, drawX, drawY, drawW, drawH);
     }
   }
 

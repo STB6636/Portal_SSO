@@ -12,6 +12,7 @@ import {
 import { showDriveNotConfiguredAlert } from '@/lib/confirmHelpers';
 import { sanitizeImageUrl } from '@/components/layout/SystemUpdateModal';
 import { DriveImage } from '@/components/common/DriveImage';
+import { SignatureCropModal } from '@/components/common/SignatureCropModal';
 
 const CHECKERBOARD_STYLE: React.CSSProperties = {
   backgroundColor: '#f8fafc',
@@ -25,6 +26,7 @@ export function SignaturePadUploader({
   value,
   filePrefix = 'signature',
   subFolderName,
+  signerName,
   deferDriveDelete = false,
   onUploaded,
   onRemove,
@@ -32,19 +34,21 @@ export function SignaturePadUploader({
   value?: string | null;
   filePrefix?: string;
   subFolderName?: string;
+  signerName?: string;
   deferDriveDelete?: boolean;
   onUploaded: (url: string) => void | Promise<void>;
   onRemove?: () => void | Promise<void>;
 }) {
   const [uploading, setUploading] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [pendingCropFile, setPendingCropFile] = useState<File | null>(null);
   const { settings } = useSettings();
   const { isSuperAdmin } = useScopedPermissions();
   const showToast = useUiStore((s) => s.showToast);
   const navCtx = useContext(UNSAFE_NavigationContext);
   const navigate = (to: string) => navCtx?.navigator?.push(to);
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
@@ -56,20 +60,24 @@ export function SignaturePadUploader({
       return;
     }
 
+    setPendingCropFile(file);
+  };
+
+  const handleCropConfirm = async (processedFile: File) => {
     setUploading(true);
     try {
-      const dataUrl = await readFileAsDataUrl(file);
-      const ext = mimeType === 'image/webp' ? 'webp' : mimeType === 'image/jpeg' ? 'jpg' : 'png';
+      const dataUrl = await readFileAsDataUrl(processedFile);
       const res = await uploadToGoogleDrive({
         base64DataUrl: dataUrl,
-        mimeType,
-        fileName: `${filePrefix}_${Date.now()}.${ext}`,
+        mimeType: 'image/png',
+        fileName: `${filePrefix}_${Date.now()}.png`,
         category: 'signature',
         settings,
         subFolderName,
         replaceFileUrl: deferDriveDelete ? undefined : value || undefined,
       });
       await onUploaded(res.url);
+      setPendingCropFile(null);
       if (res.sharingWarning) {
         showToast(res.sharingWarning, 'warning');
       } else {
@@ -192,6 +200,13 @@ export function SignaturePadUploader({
           />
         </label>
       )}
+      <SignatureCropModal
+        open={Boolean(pendingCropFile)}
+        file={pendingCropFile}
+        signerName={signerName}
+        onCancel={() => setPendingCropFile(null)}
+        onConfirm={handleCropConfirm}
+      />
     </div>
   );
 }

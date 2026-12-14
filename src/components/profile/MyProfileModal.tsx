@@ -528,6 +528,15 @@ export function MyProfileContent({
                 value={user?.signature_path}
                 filePrefix={`sig_${user?.personnel_id || 'me'}`}
                 subFolderName={personnelSubFolder}
+                signerName={
+                  personRecord?.full_name ||
+                  [personRecord?.prefix_name, personRecord?.first_name, personRecord?.last_name]
+                    .filter(Boolean)
+                    .join(' ')
+                    .trim() ||
+                  user?.full_name ||
+                  undefined
+                }
                 onUploaded={handleSignatureUploaded}
                 onRemove={user?.personnel_id ? handleSignatureRemove : undefined}
               />

@@ -1787,6 +1787,18 @@ export function PersonnelFormModal({
                       value={p.signature_path}
                       filePrefix={`sig_${p.id || 'new'}`}
                       subFolderName={personnelSubFolder}
+                      signerName={
+                        [
+                          prefixItems.find((i) => i.id === p.prefix_id)?.name_th,
+                          p.first_name,
+                          p.last_name,
+                        ]
+                          .filter(Boolean)
+                          .join(' ')
+                          .trim() ||
+                        initial?.full_name ||
+                        undefined
+                      }
                       deferDriveDelete={true}
                       onUploaded={(url) => {
                         pendingSigUrlsRef.current.push(url);
