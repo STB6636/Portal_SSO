@@ -510,16 +510,16 @@ export function SignatureCropModal({
                 className="flex flex-col items-center justify-center py-2 text-center"
                 style={{ fontFamily: "'Sarabun', sans-serif" }}
               >
-                <div className="relative h-16 w-36 flex items-center justify-center">
+                <div className="relative h-[96px] w-[192px] flex items-center justify-center">
                   {previewDataUrl && (
                     <img
                       src={previewDataUrl}
                       alt="ตัวอย่างลายเซ็นบนหนังสือราชการ"
-                      className="max-h-16 max-w-full object-contain"
+                      className="h-[96px] w-[192px] object-contain"
                     />
                   )}
                 </div>
-                <div className="text-sm text-slate-800 -mt-1">({displaySignerName})</div>
+                <div className="text-sm text-slate-800 -mt-3">({displaySignerName})</div>
               </div>
             </div>
 
@@ -532,22 +532,22 @@ export function SignatureCropModal({
                 className="flex flex-col items-center justify-center py-2 text-center"
                 style={{ fontFamily: "'Sarabun', sans-serif" }}
               >
-                <div className="relative w-56 h-16 flex items-end justify-center">
+                <div className="relative w-64 h-[88px] flex items-end justify-center">
                   {previewDataUrl && (
                     <img
                       src={previewDataUrl}
                       alt="ตัวอย่างลายเซ็นบนแบบฟอร์ม ก.พ. ๗"
                       style={{
-                        bottom: `${(1 - SIGNATURE_BASELINE_RATIO) * -56}px`,
+                        bottom: `${Math.round((1 - SIGNATURE_BASELINE_RATIO) * -92)}px`,
                       }}
-                      className="absolute left-1/2 -translate-x-1/2 h-16 w-32 object-contain pointer-events-none"
+                      className="absolute left-[54%] -translate-x-1/2 h-[92px] w-[184px] object-contain pointer-events-none"
                     />
                   )}
                   <div className="text-sm text-slate-800 whitespace-nowrap leading-none">
-                    ลงชื่อ .......................................
+                    ลงชื่อ ............................................
                   </div>
                 </div>
-                <div className="text-sm text-slate-800 mt-1.5">เจ้าของประวัติ</div>
+                <div className="text-sm text-slate-800 mt-2">เจ้าของประวัติ</div>
               </div>
             </div>
           </div>

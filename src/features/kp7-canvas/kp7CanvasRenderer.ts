@@ -1117,16 +1117,18 @@ export async function renderKp7Page1(
     'middle'
   );
 
+  const ownerLineY = sigTop + 216;
+
   if (options.includeOwnerSignature && person.signature_path) {
     const sigImg = await loadSignatureForCanvas(person.signature_path, options);
     if (sigImg) {
-      const maxSigW = 560;
-      const maxSigH = 280;
+      const maxSigW = 700;
+      const maxSigH = 350;
       const scale = Math.min(maxSigW / sigImg.naturalWidth, maxSigH / sigImg.naturalHeight, 2.0);
       const drawW = sigImg.naturalWidth * scale;
       const drawH = sigImg.naturalHeight * scale;
       const drawX = leftCenterX - drawW / 2 + 24;
-      const drawY = (sigTop + 166) - drawH * 0.72;
+      const drawY = Math.max(sigTop + 44, ownerLineY - drawH * 0.72);
       ctx.drawImage(sigImg, drawX, drawY, drawW, drawH);
     }
   }
@@ -1135,18 +1137,18 @@ export async function renderKp7Page1(
     ctx,
     'ลงชื่อ .................................................................',
     leftCenterX,
-    sigTop + 166,
+    ownerLineY,
     42,
     '400',
     'center',
     'middle'
   );
-  drawFixedText(ctx, 'เจ้าของประวัติ', leftCenterX, sigTop + 234, 42, '400', 'center', 'middle');
+  drawFixedText(ctx, 'เจ้าของประวัติ', leftCenterX, ownerLineY + 62, 42, '400', 'center', 'middle');
   drawFixedText(
     ctx,
     formatSignatureDateKp7(options.ownerSignDateIso || options.certifyDateIso, useThai),
     leftCenterX,
-    sigTop + 302,
+    ownerLineY + 122,
     40,
     '400',
     'center',
