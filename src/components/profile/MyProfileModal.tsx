@@ -329,6 +329,7 @@ export function MyProfileContent({
             ))}
           </div>
 
+          <div className={inModal ? 'h-[460px] sm:h-[480px] overflow-y-auto pr-1' : undefined}>
           {/* Tab 1: ข้อมูลส่วนตัว & สังกัด */}
           {activeTab === 'info' && (
             <div className="space-y-4">
@@ -580,6 +581,7 @@ export function MyProfileContent({
               </div>
             </form>
           )}
+          </div>
         </div>
       </div>
 

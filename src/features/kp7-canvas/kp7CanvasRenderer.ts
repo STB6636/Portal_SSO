@@ -2,6 +2,11 @@ import { cleanDisplaySegment } from '@/lib/positionFormatter';
 import { sanitizeImageUrl } from '@/components/layout/SystemUpdateModal';
 import { fetchDriveImageAsDataUrl } from '@/services/driveStorageService';
 import {
+  KP7_SIGNATURE_BOX_HEIGHT,
+  KP7_SIGNATURE_BOX_WIDTH,
+  SIGNATURE_BASELINE_RATIO,
+} from '@/utils/signatureImageProcessor';
+import {
   buildKp7CareerRows,
   buildKp7Item1NameFields,
   calculateRetirementDateIso,
@@ -1117,18 +1122,18 @@ export async function renderKp7Page1(
     'middle'
   );
 
-  const ownerLineY = sigTop + 216;
+  const ownerLineY = sigTop + 206;
 
   if (options.includeOwnerSignature && person.signature_path) {
     const sigImg = await loadSignatureForCanvas(person.signature_path, options);
     if (sigImg) {
-      const maxSigW = 700;
-      const maxSigH = 350;
+      const maxSigW = KP7_SIGNATURE_BOX_WIDTH;
+      const maxSigH = KP7_SIGNATURE_BOX_HEIGHT;
       const scale = Math.min(maxSigW / sigImg.naturalWidth, maxSigH / sigImg.naturalHeight, 2.0);
       const drawW = sigImg.naturalWidth * scale;
       const drawH = sigImg.naturalHeight * scale;
       const drawX = leftCenterX - drawW / 2 + 24;
-      const drawY = Math.max(sigTop + 44, ownerLineY - drawH * 0.72);
+      const drawY = Math.max(sigTop + 36, ownerLineY - drawH * SIGNATURE_BASELINE_RATIO);
       ctx.drawImage(sigImg, drawX, drawY, drawW, drawH);
     }
   }
@@ -1143,12 +1148,12 @@ export async function renderKp7Page1(
     'center',
     'middle'
   );
-  drawFixedText(ctx, 'เจ้าของประวัติ', leftCenterX, ownerLineY + 62, 42, '400', 'center', 'middle');
+  drawFixedText(ctx, 'เจ้าของประวัติ', leftCenterX, ownerLineY + 72, 42, '400', 'center', 'middle');
   drawFixedText(
     ctx,
     formatSignatureDateKp7(options.ownerSignDateIso || options.certifyDateIso, useThai),
     leftCenterX,
-    ownerLineY + 122,
+    ownerLineY + 132,
     40,
     '400',
     'center',

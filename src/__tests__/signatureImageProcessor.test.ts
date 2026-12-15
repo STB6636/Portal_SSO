@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SIGNATURE_ENHANCE_OPTIONS,
+  KP7_PREVIEW_SCALE,
+  KP7_SIGNATURE_BOX_HEIGHT,
+  KP7_SIGNATURE_BOX_WIDTH,
   SIGNATURE_ASPECT_RATIO,
   SIGNATURE_BASELINE_RATIO,
   SIGNATURE_EXPORT_HEIGHT,
@@ -32,6 +35,11 @@ describe('signatureImageProcessor', () => {
     expect(SIGNATURE_ASPECT_RATIO).toBe(2);
     expect(SIGNATURE_BASELINE_RATIO).toBe(0.72);
     expect(SIGNATURE_EXPORT_WIDTH / SIGNATURE_EXPORT_HEIGHT).toBe(SIGNATURE_ASPECT_RATIO);
+    expect(KP7_SIGNATURE_BOX_WIDTH).toBe(460);
+    expect(KP7_SIGNATURE_BOX_HEIGHT).toBe(230);
+    expect(KP7_PREVIEW_SCALE).toBeCloseTo(1 / 3, 6);
+    expect(Math.round(KP7_SIGNATURE_BOX_WIDTH * KP7_PREVIEW_SCALE)).toBe(153);
+    expect(Math.round(KP7_SIGNATURE_BOX_HEIGHT * KP7_PREVIEW_SCALE)).toBe(77);
   });
 
   it('removes white background pixels to alpha = 0 and feathers anti-aliased edges', () => {

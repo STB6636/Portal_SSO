@@ -3,6 +3,9 @@ import { ResponsiveModal } from '@/components/common/ResponsiveModal';
 import {
   DEFAULT_SIGNATURE_ENHANCE_OPTIONS,
   DEFAULT_SIGNATURE_TRANSFORM,
+  KP7_PREVIEW_SCALE,
+  KP7_SIGNATURE_BOX_HEIGHT,
+  KP7_SIGNATURE_BOX_WIDTH,
   SIGNATURE_BASELINE_RATIO,
   SIGNATURE_EXPORT_HEIGHT,
   SIGNATURE_EXPORT_WIDTH,
@@ -18,6 +21,7 @@ export interface SignatureCropModalProps {
   open: boolean;
   file: File | null;
   signerName?: string;
+  initialRemoveWhiteBg?: boolean;
   onCancel: () => void;
   onConfirm: (processedFile: File) => void | Promise<void>;
 }
@@ -32,6 +36,8 @@ const CHECKERBOARD_STYLE: React.CSSProperties = {
 
 const PREVIEW_W = 600;
 const PREVIEW_H = 300;
+const KP7_PREVIEW_W = Math.round(KP7_SIGNATURE_BOX_WIDTH * KP7_PREVIEW_SCALE); // 153 px
+const KP7_PREVIEW_H = Math.round(KP7_SIGNATURE_BOX_HEIGHT * KP7_PREVIEW_SCALE); // 77 px
 
 const BOLDNESS_OPTIONS: { value: SignatureBoldness; label: string }[] = [
   { value: 0, label: 'ปกติ' },
@@ -49,6 +55,7 @@ export function SignatureCropModal({
   open,
   file,
   signerName,
+  initialRemoveWhiteBg = true,
   onCancel,
   onConfirm,
 }: SignatureCropModalProps) {
@@ -57,7 +64,10 @@ export function SignatureCropModal({
   const [transform, setTransform] = useState<SignatureTransform>(DEFAULT_SIGNATURE_TRANSFORM);
   const [baseRotationDeg, setBaseRotationDeg] = useState(0);
   const [fineRotationDeg, setFineRotationDeg] = useState(0);
-  const [options, setOptions] = useState<SignatureEnhanceOptions>(DEFAULT_SIGNATURE_ENHANCE_OPTIONS);
+  const [options, setOptions] = useState<SignatureEnhanceOptions>(() => ({
+    ...DEFAULT_SIGNATURE_ENHANCE_OPTIONS,
+    removeWhiteBg: initialRemoveWhiteBg,
+  }));
   const [previewDataUrl, setPreviewDataUrl] = useState<string>('');
   const [confirming, setConfirming] = useState(false);
 
@@ -95,7 +105,10 @@ export function SignatureCropModal({
       setTransform(DEFAULT_SIGNATURE_TRANSFORM);
       setBaseRotationDeg(0);
       setFineRotationDeg(0);
-      setOptions(DEFAULT_SIGNATURE_ENHANCE_OPTIONS);
+      setOptions({
+        ...DEFAULT_SIGNATURE_ENHANCE_OPTIONS,
+        removeWhiteBg: initialRemoveWhiteBg,
+      });
     };
     img.onerror = () => {
       if (cancelled) return;
@@ -108,7 +121,7 @@ export function SignatureCropModal({
       cancelled = true;
       URL.revokeObjectURL(objectUrl);
     };
-  }, [open, file]);
+  }, [open, file, initialRemoveWhiteBg]);
 
   // Re-render live preview canvas & data URL whenever image, transform, or enhancement options change
   useEffect(() => {
@@ -208,7 +221,10 @@ export function SignatureCropModal({
     setTransform(DEFAULT_SIGNATURE_TRANSFORM);
     setBaseRotationDeg(0);
     setFineRotationDeg(0);
-    setOptions(DEFAULT_SIGNATURE_ENHANCE_OPTIONS);
+    setOptions({
+      ...DEFAULT_SIGNATURE_ENHANCE_OPTIONS,
+      removeWhiteBg: initialRemoveWhiteBg,
+    });
   };
 
   const handleConfirmClick = async () => {
@@ -510,44 +526,56 @@ export function SignatureCropModal({
                 className="flex flex-col items-center justify-center py-2 text-center"
                 style={{ fontFamily: "'Sarabun', sans-serif" }}
               >
-                <div className="relative h-[96px] w-[192px] flex items-center justify-center">
+                <div
+                  className="relative flex items-center justify-center"
+                  style={{ width: `${KP7_PREVIEW_W}px`, height: `${KP7_PREVIEW_H}px` }}
+                >
                   {previewDataUrl && (
                     <img
                       src={previewDataUrl}
                       alt="ตัวอย่างลายเซ็นบนหนังสือราชการ"
-                      className="h-[96px] w-[192px] object-contain"
+                      style={{ width: `${KP7_PREVIEW_W}px`, height: `${KP7_PREVIEW_H}px` }}
+                      className="object-contain"
                     />
                   )}
                 </div>
-                <div className="text-sm text-slate-800 -mt-3">({displaySignerName})</div>
+                <div className="text-[14px] text-slate-800 -mt-1.5">({displaySignerName})</div>
               </div>
             </div>
 
-            {/* Card 2: KP7 Form */}
+            {/* Card 2: KP7 Form (Exact 1:3 WYSIWYG Mirror of kp7CanvasRenderer.ts) */}
             <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white text-slate-900 p-4 shadow-xs">
               <div className="text-[11px] font-bold text-slate-500 mb-3 pb-1.5 border-b border-slate-100">
                 ตัวอย่างบนแบบฟอร์ม ก.พ. ๗
               </div>
               <div
-                className="flex flex-col items-center justify-center py-2 text-center"
+                className="flex flex-col items-center justify-center py-1 text-center"
                 style={{ fontFamily: "'Sarabun', sans-serif" }}
               >
-                <div className="relative w-64 h-[88px] flex items-end justify-center">
+                <div className="text-[13px] text-slate-800 leading-tight mb-1">
+                  ขอรับรองว่าข้อมูลที่ข้าพเจ้ากรอกเป็นความจริงทุกประการ
+                </div>
+                <div
+                  className="relative w-64 flex items-end justify-center"
+                  style={{ height: `${Math.round(KP7_PREVIEW_H * SIGNATURE_BASELINE_RATIO) + 8}px` }}
+                >
                   {previewDataUrl && (
                     <img
                       src={previewDataUrl}
                       alt="ตัวอย่างลายเซ็นบนแบบฟอร์ม ก.พ. ๗"
                       style={{
-                        bottom: `${Math.round((1 - SIGNATURE_BASELINE_RATIO) * -92)}px`,
+                        width: `${KP7_PREVIEW_W}px`,
+                        height: `${KP7_PREVIEW_H}px`,
+                        bottom: `${Math.round((1 - SIGNATURE_BASELINE_RATIO) * -KP7_PREVIEW_H)}px`,
                       }}
-                      className="absolute left-[54%] -translate-x-1/2 h-[92px] w-[184px] object-contain pointer-events-none"
+                      className="absolute left-[54%] -translate-x-1/2 object-contain pointer-events-none"
                     />
                   )}
-                  <div className="text-sm text-slate-800 whitespace-nowrap leading-none">
+                  <div className="text-[14px] text-slate-800 whitespace-nowrap leading-none">
                     ลงชื่อ ............................................
                   </div>
                 </div>
-                <div className="text-sm text-slate-800 mt-2">เจ้าของประวัติ</div>
+                <div className="text-[14px] text-slate-800 mt-6 leading-none">เจ้าของประวัติ</div>
               </div>
             </div>
           </div>

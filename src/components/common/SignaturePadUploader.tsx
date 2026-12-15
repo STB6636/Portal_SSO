@@ -6,6 +6,7 @@ import { useUiStore } from '@/stores/useUiStore';
 import {
   DriveNotConfiguredError,
   deleteFromGoogleDrive,
+  fetchDriveImageAsDataUrl,
   readFileAsDataUrl,
   uploadToGoogleDrive,
 } from '@/services/driveStorageService';
@@ -21,6 +22,24 @@ const CHECKERBOARD_STYLE: React.CSSProperties = {
   backgroundSize: '16px 16px',
   backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0px',
 };
+
+function dataUrlToFile(dataUrl: string, fileName: string): File {
+  const [header, base64Data] = dataUrl.split(',');
+  if (!header || !base64Data) {
+    throw new Error('Invalid image data URL');
+  }
+  const mimeMatch = header.match(/data:([^;]+);base64/i);
+  const mimeType = mimeMatch?.[1] || 'image/png';
+  const binary = atob(base64Data);
+  if (binary.length === 0) {
+    throw new Error('Empty image data');
+  }
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new File([bytes], fileName, { type: mimeType });
+}
 
 export function SignaturePadUploader({
   value,
@@ -41,7 +60,9 @@ export function SignaturePadUploader({
 }) {
   const [uploading, setUploading] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [loadingEdit, setLoadingEdit] = useState(false);
   const [pendingCropFile, setPendingCropFile] = useState<File | null>(null);
+  const [pendingInitialRemoveWhiteBg, setPendingInitialRemoveWhiteBg] = useState(true);
   const { settings } = useSettings();
   const { isSuperAdmin } = useScopedPermissions();
   const showToast = useUiStore((s) => s.showToast);
@@ -60,7 +81,32 @@ export function SignaturePadUploader({
       return;
     }
 
+    setPendingInitialRemoveWhiteBg(true);
     setPendingCropFile(file);
+  };
+
+  const handleEditCurrentSignature = async () => {
+    const targetUrl = sanitizeImageUrl(value);
+    if (!targetUrl || loadingEdit || uploading) return;
+    setLoadingEdit(true);
+    try {
+      const dataUrl = await fetchDriveImageAsDataUrl({
+        fileUrlOrId: targetUrl,
+        category: 'signature',
+        settings,
+      });
+      if (!dataUrl) {
+        showToast('ไม่สามารถโหลดรูปลายเซ็นเดิมเพื่อแก้ไขได้ กรุณาลองใหม่หรือเลือกไฟล์ใหม่', 'error');
+        return;
+      }
+      const editFile = dataUrlToFile(dataUrl, 'signature-edit.png');
+      setPendingInitialRemoveWhiteBg(false);
+      setPendingCropFile(editFile);
+    } catch {
+      showToast('ไม่สามารถโหลดรูปลายเซ็นเดิมเพื่อแก้ไขได้ กรุณาลองใหม่หรือเลือกไฟล์ใหม่', 'error');
+    } finally {
+      setLoadingEdit(false);
+    }
   };
 
   const handleCropConfirm = async (processedFile: File) => {
@@ -153,6 +199,15 @@ export function SignaturePadUploader({
                 <i className="fa-solid fa-up-right-from-square text-[11px]" />
                 ดูภาพเต็ม
               </a>
+              <button
+                type="button"
+                onClick={() => void handleEditCurrentSignature()}
+                disabled={loadingEdit || uploading || removing}
+                className="px-2.5 py-1.5 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50/70 dark:bg-emerald-950/30 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition disabled:opacity-50 inline-flex items-center gap-1.5"
+              >
+                <i className={`fa-solid ${loadingEdit ? 'fa-spinner fa-spin' : 'fa-sliders'} text-[11px]`} />
+                {loadingEdit ? 'กำลังโหลด...' : 'แก้ไขลายเซ็น'}
+              </button>
               <label className="px-3 py-1.5 rounded-lg bg-[#00744B] hover:bg-[#005B2E] text-white text-xs font-bold cursor-pointer transition inline-flex items-center gap-1.5">
                 <i className={`fa-solid ${uploading ? 'fa-spinner fa-spin' : 'fa-upload'}`} />
                 {uploading ? 'กำลังอัปโหลด...' : 'เปลี่ยนรูปลายเซ็น'}
@@ -204,6 +259,7 @@ export function SignaturePadUploader({
         open={Boolean(pendingCropFile)}
         file={pendingCropFile}
         signerName={signerName}
+        initialRemoveWhiteBg={pendingInitialRemoveWhiteBg}
         onCancel={() => setPendingCropFile(null)}
         onConfirm={handleCropConfirm}
       />

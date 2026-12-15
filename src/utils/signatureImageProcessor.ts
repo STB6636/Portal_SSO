@@ -8,6 +8,11 @@ export const SIGNATURE_EXPORT_WIDTH = 900;
 export const SIGNATURE_EXPORT_HEIGHT = 450;
 export const SIGNATURE_BASELINE_RATIO = 0.72;
 
+/** Single Source of Truth for KP7 300 DPI (42px font) & 1:3 WYSIWYG Preview */
+export const KP7_SIGNATURE_BOX_WIDTH = 460;
+export const KP7_SIGNATURE_BOX_HEIGHT = 230;
+export const KP7_PREVIEW_SCALE = 1 / 3;
+
 export type SignatureInkColorMode = 'original' | 'official_blue' | 'deep_black';
 export type SignatureBoldness = 0 | 1 | 2;
 
