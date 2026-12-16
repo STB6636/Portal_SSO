@@ -8,7 +8,7 @@ import { useUiStore } from '@/stores/useUiStore';
 import { cleanDisplaySegment } from '@/lib/positionFormatter';
 import { getTodayIsoBangkok } from '@/lib/thaiDate';
 import { QUERY_KEYS } from '@/lib/queryClient';
-import { ThaiDatePicker } from '@/components/common/ThaiDatePicker';
+import { ThaiDatePicker, focusInvalidThaiDateInput } from '@/components/common/ThaiDatePicker';
 import {
   KP7_A4_HEIGHT,
   KP7_A4_WIDTH,
@@ -34,6 +34,7 @@ export default function Kp7PrintPage() {
   const [rendering, setRendering] = useState(false);
   const [pageDataUrls, setPageDataUrls] = useState<string[]>([]);
   const renderSeqRef = useRef(0);
+  const optionsDrawerRef = useRef<HTMLDivElement | null>(null);
 
   const {
     data: person,
@@ -157,6 +158,10 @@ export default function Kp7PrintPage() {
   }, [viewMode, totalPages]);
 
   const handlePrint = () => {
+    if (focusInvalidThaiDateInput(optionsDrawerRef.current)) {
+      showToast('พบช่องวันที่ (พ.ศ.) ที่ไม่ถูกต้อง กรุณาแก้ไขให้ถูกต้องหรือล้างค่าก่อนพิมพ์เอกสาร', 'error');
+      return;
+    }
     if (rendering || pageDataUrls.length === 0) {
       showToast('กรุณารอระบบสร้างภาพเอกสาร ก.พ. ๗ ให้เสร็จก่อนพิมพ์', 'warning');
       return;
@@ -165,6 +170,10 @@ export default function Kp7PrintPage() {
   };
 
   const handleDownloadPng = (pageIndex: number) => {
+    if (focusInvalidThaiDateInput(optionsDrawerRef.current)) {
+      showToast('พบช่องวันที่ (พ.ศ.) ที่ไม่ถูกต้อง กรุณาแก้ไขให้ถูกต้องหรือล้างค่าก่อนบันทึกไฟล์ PNG', 'error');
+      return;
+    }
     const url = pageDataUrls[pageIndex];
     if (!url || !person) return;
     const safeName = (person.full_name || 'personnel').replace(/[^\u0E00-\u0E7Fa-zA-Z0-9_-]+/g, '_');
@@ -178,6 +187,10 @@ export default function Kp7PrintPage() {
   };
 
   const handleDownloadAllPng = () => {
+    if (focusInvalidThaiDateInput(optionsDrawerRef.current)) {
+      showToast('พบช่องวันที่ (พ.ศ.) ที่ไม่ถูกต้อง กรุณาแก้ไขให้ถูกต้องหรือล้างค่าก่อนบันทึกไฟล์ PNG', 'error');
+      return;
+    }
     pageDataUrls.forEach((_, idx) => {
       window.setTimeout(() => handleDownloadPng(idx), idx * 250);
     });
@@ -316,7 +329,10 @@ export default function Kp7PrintPage() {
 
         {/* Collapsible Options Drawer */}
         {showOptions && (
-          <div className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border-t border-slate-200 dark:border-slate-800">
+          <div
+            ref={optionsDrawerRef}
+            className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border-t border-slate-200 dark:border-slate-800"
+          >
             <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 space-y-3 text-xs">
               <div className="flex flex-wrap items-center gap-4">
                 <label className="inline-flex items-center gap-2 font-bold cursor-pointer">

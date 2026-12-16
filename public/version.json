@@ -1,8 +1,8 @@
 {
-  "buildId": "20261215_94ffaa3a",
+  "buildId": "20261215_a240470f",
   "appVersion": "v2.8.0",
-  "contentHash": "94ffaa3a955a52c007717b4c7e4e6dd32d32833e5de3b4c10eed77c24d8220b3",
-  "updatedAt": "2026-12-15T02:31:34.727Z",
+  "contentHash": "a240470fbc65cb92246aa4cfb289fd11d94fe72b9b07a6eb94c51dcc74f769f6",
+  "updatedAt": "2026-12-15T10:06:31.747Z",
   "releaseNotes": {
     "releaseDate": "26 พฤศจิกายน 2569",
     "title": "Portal SSO v2.8.0 — MainApp โฉมใหม่สไตล์ Emerald Cinema, Modal ออกจากระบบ BMA, ตัดอาการกะพริบหลังเข้าสู่ระบบ และ ก.พ. ๗ มาตรฐาน No-Shrink",

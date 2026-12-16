@@ -237,11 +237,11 @@ export function parseThaiDateInput(rawInput: string): ParsedThaiDate | null {
   let convertedCeToBe = false;
   let yearCe = year;
   let yearBe = year;
-  if (year >= 1900 && year <= 2200) {
+  if (year >= 1900 && year <= 2399) {
     yearCe = year;
     yearBe = year + 543;
     convertedCeToBe = true;
-  } else if (year >= 2400 && year <= 2700) {
+  } else if (year >= 2400 && year <= 2999) {
     yearBe = year;
     yearCe = year - 543;
   } else {
@@ -255,7 +255,7 @@ export function parseThaiDateInput(rawInput: string): ParsedThaiDate | null {
   const dd = String(day).padStart(2, '0');
   const mm = String(month).padStart(2, '0');
   return {
-    isoCe: `${yearCe}-${mm}-${dd}`,
+    isoCe: `${String(yearCe).padStart(4, '0')}-${mm}-${dd}`,
     displayBe: `${dd}/${mm}/${yearBe}`,
     yearBe,
     yearCe,

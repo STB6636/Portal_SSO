@@ -97,6 +97,32 @@ describe('thaiDate — Buddhist Era (พ.ศ.) & Asia/Bangkok utilities', () => 
       expect(parseThaiDateInput('01/10/1800')).toBeNull();
       expect(parseThaiDateInput('')).toBeNull();
     });
+
+    it('supports extended future years up to 2999 BE and 2399 CE with 4-digit padded ISO year', () => {
+      const be2800 = parseThaiDateInput('31/12/2800');
+      expect(be2800).toEqual({
+        isoCe: '2257-12-31',
+        displayBe: '31/12/2800',
+        yearBe: 2800,
+        yearCe: 2257,
+        month: 12,
+        day: 31,
+        convertedCeToBe: false,
+        convertedThaiDigits: false,
+      });
+
+      const be2999 = parseThaiDateInput('15/06/2999');
+      expect(be2999?.isoCe).toBe('2456-06-15');
+      expect(be2999?.yearBe).toBe(2999);
+      expect(be2999?.convertedCeToBe).toBe(false);
+
+      const ce2399 = parseThaiDateInput('2399-01-05');
+      expect(ce2399?.isoCe).toBe('2399-01-05');
+      expect(ce2399?.yearBe).toBe(2942);
+      expect(ce2399?.convertedCeToBe).toBe(true);
+
+      expect(parseThaiDateInput('01/01/3000')).toBeNull();
+    });
   });
 
   describe('Asia/Bangkok timezone helpers', () => {

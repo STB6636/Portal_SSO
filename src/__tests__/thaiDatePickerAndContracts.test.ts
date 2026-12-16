@@ -990,18 +990,268 @@ describe('ThaiDatePicker (Portal Popover & BE Input)', () => {
     }
   });
 
-  it('guards all 5 ThaiDatePicker form consumers against stale ISO submission on invalid typed date', () => {
+  it('supports 3-level drill-down (Day -> Year 5-year page -> Month -> Day) with zero <select> elements and bare BE year buttons', () => {
+    const onChange = vi.fn();
+    act(() => {
+      root.render(
+        React.createElement(ThaiDatePicker, {
+          value: '2026-10-01',
+          onChange,
+        })
+      );
+    });
+
+    const calBtn = container.querySelector('button[aria-label="เปิดปฏิทิน พ.ศ."]') as HTMLButtonElement;
+    act(() => {
+      calBtn.click();
+    });
+
+    const dialog = document.body.querySelector('[role="dialog"][aria-label="ปฏิทินพุทธศักราช"]') as HTMLDivElement;
+    expect(dialog).not.toBeNull();
+    // Zero <select> dropdowns in Day view
+    expect(dialog.querySelectorAll('select').length).toBe(0);
+
+    // Day view header shows bare Buddhist year (2569, no "พ.ศ." prefix)
+    const yearBtnInDay = dialog.querySelector('button[aria-label="เลือกปี"]') as HTMLButtonElement;
+    expect(yearBtnInDay).not.toBeNull();
+    expect(yearBtnInDay.textContent?.trim()).toBe('2569');
+    expect(yearBtnInDay.textContent).not.toContain('พ.ศ.');
+
+    // Drill down: Day -> Year (5-year page: 2566 – 2570)
+    act(() => {
+      yearBtnInDay.click();
+    });
+    expect(dialog.querySelectorAll('select').length).toBe(0);
+    expect(dialog.textContent).toContain('2566 – 2570');
+
+    // Navigate to next 5-year page (2571 – 2575)
+    const next5Btn = dialog.querySelector('button[aria-label="5 ปีถัดไป"]') as HTMLButtonElement;
+    expect(next5Btn).not.toBeNull();
+    act(() => {
+      next5Btn.click();
+    });
+    expect(dialog.textContent).toContain('2571 – 2575');
+
+    // Select year 2573 -> transitions to Month view with bare year 2573
+    const year2573Btn = Array.from(dialog.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === '2573'
+    ) as HTMLButtonElement;
+    expect(year2573Btn).toBeTruthy();
+    act(() => {
+      year2573Btn.click();
+    });
+    expect(dialog.querySelectorAll('select').length).toBe(0);
+    const yearBtnInMonth = dialog.querySelector('button[aria-label="เลือกปี"]') as HTMLButtonElement;
+    expect(yearBtnInMonth.textContent?.trim()).toBe('2573');
+    expect(yearBtnInMonth.textContent).not.toContain('พ.ศ.');
+
+    // Select month "มีนาคม" -> transitions back to Day view
+    const marchBtn = Array.from(dialog.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'มีนาคม'
+    ) as HTMLButtonElement;
+    expect(marchBtn).toBeTruthy();
+    act(() => {
+      marchBtn.click();
+    });
+    expect(dialog.querySelector('button[aria-label="เลือกเดือน"]')?.textContent?.trim()).toBe('มีนาคม');
+    expect(dialog.querySelector('button[aria-label="เลือกปี"]')?.textContent?.trim()).toBe('2573');
+
+    // Select day 15 -> emits 2030-03-15 (2573 - 543 = 2030) and closes popover
+    const day15Btn = Array.from(dialog.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === '15'
+    ) as HTMLButtonElement;
+    expect(day15Btn).toBeTruthy();
+    act(() => {
+      day15Btn.click();
+    });
+    expect(onChange).toHaveBeenCalledWith('2030-03-15');
+    expect(document.body.querySelector('[role="dialog"][aria-label="ปฏิทินพุทธศักราช"]')).toBeNull();
+  });
+
+  it('opens calendar on input click, auto-closes when disabled becomes true, and supports 2800 BE default maxYearBe with boundary nav disables', () => {
+    const onChange = vi.fn();
+
+    function ControlledPicker({ initialDisabled = false }: { initialDisabled?: boolean }) {
+      const [val, setVal] = React.useState('2257-12-31'); // 31/12/2800 BE
+      const [dis, setDis] = React.useState(initialDisabled);
+      return React.createElement(
+        'div',
+        null,
+        React.createElement(ThaiDatePicker, {
+          value: val,
+          onChange: (next) => {
+            setVal(next);
+            onChange(next);
+          },
+          disabled: dis,
+        }),
+        React.createElement(
+          'button',
+          { type: 'button', onClick: () => setDis(true) },
+          'disable-picker'
+        )
+      );
+    }
+
+    act(() => {
+      root.render(React.createElement(ControlledPicker));
+    });
+
+    const input = container.querySelector('input[inputmode="numeric"]') as HTMLInputElement;
+    expect(input.value).toBe('31/12/2800');
+    expect(input.getAttribute('data-thai-date-invalid')).toBeNull();
+
+    // Click on input opens calendar
+    act(() => {
+      input.click();
+    });
+    let dialog = document.body.querySelector('[role="dialog"][aria-label="ปฏิทินพุทธศักราช"]') as HTMLDivElement;
+    expect(dialog).not.toBeNull();
+    expect(dialog.querySelector('button[aria-label="เลือกปี"]')?.textContent?.trim()).toBe('2800');
+
+    // At Dec 2800 (default maxYearBe), next-month button is disabled
+    const nextMonthBtn = dialog.querySelector('button[aria-label="เดือนถัดไป"]') as HTMLButtonElement;
+    expect(nextMonthBtn.disabled).toBe(true);
+
+    // Clicking input again while open keeps it open
+    act(() => {
+      input.click();
+    });
+    expect(document.body.querySelector('[role="dialog"][aria-label="ปฏิทินพุทธศักราช"]')).not.toBeNull();
+
+    // Setting disabled=true auto-closes the open popover
+    const disableBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent === 'disable-picker'
+    ) as HTMLButtonElement;
+    act(() => {
+      disableBtn.click();
+    });
+    expect(document.body.querySelector('[role="dialog"][aria-label="ปฏิทินพุทธศักราช"]')).toBeNull();
+
+    // Typing 01/01/2801 exceeds default maxYearBe=2800 and is flagged invalid
+    act(() => {
+      root.render(React.createElement(ThaiDatePicker, { value: '', onChange }));
+    });
+    const freshInput = container.querySelector('input[inputmode="numeric"]') as HTMLInputElement;
+    const nativeSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    act(() => {
+      nativeSetter.call(freshInput, '31/12/2800');
+      freshInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(onChange).toHaveBeenLastCalledWith('2257-12-31');
+    expect(freshInput.getAttribute('data-thai-date-invalid')).toBeNull();
+
+    act(() => {
+      nativeSetter.call(freshInput, '01/01/2801');
+      freshInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(freshInput.getAttribute('data-thai-date-invalid')).toBe('true');
+    expect(container.textContent).toContain('2450–2800');
+  });
+
+  it('enforces min/max boundaries across Day, Month, and Year views, supports Day -> Month drill-down, narrow <5y ranges, and ignores clicks when initially disabled', () => {
+    const onChange = vi.fn();
+
+    // 1) Initially disabled: clicking input must NOT open popover
+    act(() => {
+      root.render(
+        React.createElement(ThaiDatePicker, {
+          value: '2026-10-01',
+          onChange,
+          disabled: true,
+        })
+      );
+    });
+    const disabledInput = container.querySelector('input[inputmode="numeric"]') as HTMLInputElement;
+    act(() => {
+      disabledInput.click();
+    });
+    expect(document.body.querySelector('[role="dialog"][aria-label="ปฏิทินพุทธศักราช"]')).toBeNull();
+
+    // 2) Lower boundary (Jan 2450 BE = 1907-01-01): Day -> Month -> Year nav disables
+    act(() => {
+      root.render(
+        React.createElement(ThaiDatePicker, {
+          value: '1907-01-01',
+          onChange,
+        })
+      );
+    });
+    const input = container.querySelector('input[inputmode="numeric"]') as HTMLInputElement;
+    expect(input.value).toBe('01/01/2450');
+    act(() => {
+      input.click();
+    });
+    const dialog = document.body.querySelector('[role="dialog"][aria-label="ปฏิทินพุทธศักราช"]') as HTMLDivElement;
+    expect(dialog).not.toBeNull();
+    expect((dialog.querySelector('button[aria-label="เดือนก่อนหน้า"]') as HTMLButtonElement).disabled).toBe(true);
+    expect((dialog.querySelector('button[aria-label="เดือนถัดไป"]') as HTMLButtonElement).disabled).toBe(false);
+
+    // Day -> Month direct drill-down via month header button
+    const monthHeaderBtn = dialog.querySelector('button[aria-label="เลือกเดือน"]') as HTMLButtonElement;
+    act(() => {
+      monthHeaderBtn.click();
+    });
+    expect((dialog.querySelector('button[aria-label="ปีก่อนหน้า"]') as HTMLButtonElement).disabled).toBe(true);
+    expect((dialog.querySelector('button[aria-label="ปีถัดไป"]') as HTMLButtonElement).disabled).toBe(false);
+
+    // Month -> Year at minYearBe=2450
+    const yearBtnInMonth = dialog.querySelector('button[aria-label="เลือกปี"]') as HTMLButtonElement;
+    act(() => {
+      yearBtnInMonth.click();
+    });
+    expect(dialog.textContent).toContain('2450 – 2454');
+    expect((dialog.querySelector('button[aria-label="5 ปีก่อนหน้า"]') as HTMLButtonElement).disabled).toBe(true);
+    expect((dialog.querySelector('button[aria-label="5 ปีถัดไป"]') as HTMLButtonElement).disabled).toBe(false);
+
+    // 3) Narrow custom range (< 5 years: 2568..2569) disables out-of-range year cells & both page arrows
+    act(() => {
+      root.render(
+        React.createElement(ThaiDatePicker, {
+          value: '2025-06-15',
+          onChange,
+          minYearBe: 2568,
+          maxYearBe: 2569,
+        })
+      );
+    });
+    const narrowInput = container.querySelector('input[inputmode="numeric"]') as HTMLInputElement;
+    // Close existing popover first via Escape, then reopen to sync to new range
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    act(() => {
+      narrowInput.click();
+    });
+    const narrowDialog = document.body.querySelector('[role="dialog"][aria-label="ปฏิทินพุทธศักราช"]') as HTMLDivElement;
+    const narrowYearBtn = narrowDialog.querySelector('button[aria-label="เลือกปี"]') as HTMLButtonElement;
+    act(() => {
+      narrowYearBtn.click();
+    });
+    expect(narrowDialog.textContent).toContain('2568 – 2569');
+    expect((narrowDialog.querySelector('button[aria-label="5 ปีก่อนหน้า"]') as HTMLButtonElement).disabled).toBe(true);
+    expect((narrowDialog.querySelector('button[aria-label="5 ปีถัดไป"]') as HTMLButtonElement).disabled).toBe(true);
+    const btn2568 = Array.from(narrowDialog.querySelectorAll('button')).find((b) => b.textContent?.trim() === '2568') as HTMLButtonElement;
+    const btn2570 = Array.from(narrowDialog.querySelectorAll('button')).find((b) => b.textContent?.trim() === '2570') as HTMLButtonElement;
+    expect(btn2568.disabled).toBe(false);
+    expect(btn2570.disabled).toBe(true);
+  });
+
+  it('guards all 6 ThaiDatePicker form/print consumers against stale ISO submission on invalid typed date', () => {
     const consumerFiles = [
       'src/components/admin/PersonnelFormModal.tsx',
       'src/components/admin/PersonnelHistoryOverlayModal.tsx',
       'src/components/admin/UserAppDrawer.tsx',
       'src/pages/admin/AppAccessPage.tsx',
       'src/components/settings/SettingsAnnouncementTab.tsx',
+      'src/pages/Kp7PrintPage.tsx',
     ];
     for (const rel of consumerFiles) {
       const src = readFileSync(resolve(process.cwd(), rel), 'utf8');
       expect(src).toContain('focusInvalidThaiDateInput');
     }
+    const kp7Src = readFileSync(resolve(process.cwd(), 'src/pages/Kp7PrintPage.tsx'), 'utf8');
+    expect(kp7Src).toContain('optionsDrawerRef');
   });
 });
 
