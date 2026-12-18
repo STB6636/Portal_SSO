@@ -195,7 +195,7 @@ export function UnifiedNotificationBell({
         <div
           role="dialog"
           aria-label="รายการแจ้งเตือนรวม"
-          className="absolute right-0 mt-2 w-[360px] max-w-[92vw] rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/90 dark:border-emerald-800/60 shadow-2xl overflow-hidden z-50"
+          className="fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-96 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/90 dark:border-emerald-800/60 shadow-2xl overflow-hidden z-50"
         >
           {/* Header */}
           <div className="px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">

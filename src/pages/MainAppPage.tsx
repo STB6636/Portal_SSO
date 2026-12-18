@@ -15,7 +15,11 @@ import { confirmLogout } from '@/lib/confirmHelpers';
 import { formatThaiDate } from '@/lib/thaiDate';
 import { cleanDisplaySegment, formatOrgDisplay } from '@/lib/positionFormatter';
 import { QUERY_KEYS } from '@/lib/queryClient';
-import { DEFAULT_TILE_PALETTE, resolveTilePalettes } from '@/lib/mainAppPalette';
+import {
+  DEFAULT_TILE_PALETTE,
+  resolveTilePalettes,
+  type TileMotifVariant,
+} from '@/lib/mainAppPalette';
 import { DriveImage } from '@/components/common/DriveImage';
 import { UnifiedNotificationBell } from '@/components/common/UnifiedNotificationBell';
 import { MyProfileModal } from '@/components/profile/MyProfileModal';
@@ -71,6 +75,111 @@ function formatBangkokTime(now: Date): string {
   } catch {
     return '';
   }
+}
+
+function TileMotifOverlay({
+  variant,
+  accent,
+  isLightSurface,
+  className = '',
+}: {
+  variant: TileMotifVariant;
+  accent: string;
+  isLightSurface: boolean;
+  className?: string;
+}) {
+  const secondaryFill = isLightSurface ? '#111827' : '#FFFFFF';
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 200 120"
+      preserveAspectRatio="xMaxYMax slice"
+      className={`pointer-events-none select-none absolute inset-0 w-full h-full ${className}`}
+    >
+      {variant === 'kanok' && (
+        <g>
+          <path
+            d="M138 120 C142 84, 166 56, 200 32 L200 120 Z"
+            fill={accent}
+            fillOpacity={isLightSurface ? '0.24' : '0.20'}
+          />
+          <path
+            d="M160 120 C166 96, 180 76, 200 62 L200 120 Z"
+            fill={secondaryFill}
+            fillOpacity={isLightSurface ? '0.10' : '0.14'}
+          />
+          <circle
+            cx="154"
+            cy="30"
+            r="14"
+            fill={secondaryFill}
+            fillOpacity={isLightSurface ? '0.07' : '0.09'}
+          />
+        </g>
+      )}
+      {variant === 'lotus' && (
+        <g>
+          <path
+            d="M126 120 Q158 58 200 44 L200 120 Z"
+            fill={accent}
+            fillOpacity={isLightSurface ? '0.22' : '0.22'}
+          />
+          <path
+            d="M152 120 Q174 78 200 72 L200 120 Z"
+            fill={secondaryFill}
+            fillOpacity={isLightSurface ? '0.10' : '0.14'}
+          />
+          <polygon
+            points="178,18 188,24 188,36 178,42 168,36 168,24"
+            fill={accent}
+            fillOpacity={isLightSurface ? '0.20' : '0.18'}
+          />
+        </g>
+      )}
+      {variant === 'arch' && (
+        <g>
+          <path
+            d="M128 120 C134 72, 168 42, 200 42 L200 120 Z"
+            fill={accent}
+            fillOpacity={isLightSurface ? '0.22' : '0.20'}
+          />
+          <path
+            d="M150 120 C156 88, 178 68, 200 68 L200 120 Z"
+            fill={secondaryFill}
+            fillOpacity={isLightSurface ? '0.10' : '0.14'}
+          />
+          <circle
+            cx="182"
+            cy="24"
+            r="10"
+            fill={secondaryFill}
+            fillOpacity={isLightSurface ? '0.08' : '0.10'}
+          />
+        </g>
+      )}
+      {variant === 'petal' && (
+        <g>
+          <path
+            d="M132 120 C146 78, 174 52, 200 26 L200 120 Z"
+            fill={accent}
+            fillOpacity={isLightSurface ? '0.26' : '0.20'}
+          />
+          <path
+            d="M158 120 C168 92, 184 74, 200 58 L200 120 Z"
+            fill={secondaryFill}
+            fillOpacity={isLightSurface ? '0.10' : '0.14'}
+          />
+          <circle
+            cx="144"
+            cy="26"
+            r="9"
+            fill={accent}
+            fillOpacity={isLightSurface ? '0.22' : '0.18'}
+          />
+        </g>
+      )}
+    </svg>
+  );
 }
 
 function GiantSwingBackdrop({ isDark }: { isDark: boolean }) {
@@ -497,16 +606,25 @@ export default function MainAppPage() {
       <GiantSwingBackdrop isDark={isDark} />
 
       {/* Top Floating Pills Header */}
-      <header className="relative z-30 w-full px-4 sm:px-8 pt-5 sm:pt-7 flex flex-wrap sm:flex-nowrap items-start justify-between gap-3">
+      <header className="relative z-30 w-full px-3.5 sm:px-8 pt-4 sm:pt-7 flex flex-wrap sm:flex-nowrap items-center sm:items-start justify-between gap-2.5 sm:gap-3">
+        {/* Mobile-only compact brand pill on Row 1 left so [Bell, Theme, Avatar] stays right-aligned without wrapping */}
+        <div
+          data-testid="mainapp-mobile-brand"
+          className="sm:hidden order-1 min-w-0 max-w-[calc(100%-178px)] inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-white/85 dark:bg-slate-900/80 backdrop-blur-md border border-white/90 dark:border-emerald-800/60 shadow-xs text-xs font-extrabold text-[#006B43] dark:text-emerald-300"
+        >
+          <span className="w-2 h-2 rounded-full bg-[#006B43] dark:bg-emerald-400 shrink-0" />
+          <span className="truncate">{settings.bureau_name || 'Portal SSO'}</span>
+        </div>
+
         {/* Top-Left Floating Pill: เวลา | ชื่อบัญชีผู้ใช้ | ตำแหน่ง | สังกัด (ALL 4 fields complete, NO truncation/hiding) */}
-        <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-md rounded-3xl border border-white/90 dark:border-emerald-800/60 shadow-sm px-4 sm:px-5 py-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
+        <div className="order-3 sm:order-1 w-full sm:w-auto bg-white/85 dark:bg-slate-900/80 backdrop-blur-md rounded-2xl sm:rounded-3xl border border-white/90 dark:border-emerald-800/60 shadow-sm px-3.5 sm:px-5 py-2 sm:py-2.5 flex flex-wrap items-center gap-x-2.5 sm:gap-x-3 gap-y-1 sm:gap-y-1.5 min-w-0">
           {timeStr && (
             <div className="flex flex-wrap items-baseline gap-1.5 shrink-0">
-              <span className="font-mono font-black text-lg sm:text-xl text-slate-800 dark:text-white leading-none tracking-tight">
+              <span className="font-mono font-black text-base sm:text-xl text-slate-800 dark:text-white leading-none tracking-tight">
                 {timeStr}
               </span>
               {thaiDateStr && (
-                <span className="text-xs font-semibold text-slate-500 dark:text-emerald-200/80">
+                <span className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-emerald-200/80">
                   {thaiDateStr}
                 </span>
               )}
@@ -515,11 +633,11 @@ export default function MainAppPage() {
 
           <span className="h-4 w-px bg-slate-300/80 dark:bg-emerald-700/70 shrink-0" />
 
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-[13px] leading-snug">
+          <div className="flex flex-wrap items-center gap-x-2 sm:gap-x-2.5 gap-y-1 text-[11px] sm:text-[13px] leading-snug">
             <span className="inline-flex flex-wrap items-center gap-1.5 font-extrabold text-[#005C3B] dark:text-emerald-300">
               <span>{displayName}</span>
               {usernameBadge && (
-                <span className="px-2 py-0.5 rounded-full bg-emerald-100/90 dark:bg-emerald-950/70 text-[11px] font-mono font-bold text-[#005C3B] dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/60">
+                <span className="px-2 py-0.5 rounded-full bg-emerald-100/90 dark:bg-emerald-950/70 text-[10px] sm:text-[11px] font-mono font-bold text-[#005C3B] dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/60">
                   @{usernameBadge}
                 </span>
               )}
@@ -545,8 +663,11 @@ export default function MainAppPage() {
           </div>
         </div>
 
-        {/* Top-Right Pills: Unified Notification Bell + Theme Toggle + Avatar Dropdown Button */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Top-Right Pills: ALWAYS pinned to right edge (ml-auto shrink-0) on mobile, tablet & desktop */}
+        <div
+          data-testid="mainapp-header-utilities"
+          className="order-2 sm:order-2 ml-auto flex items-center gap-1.5 sm:gap-2 shrink-0"
+        >
           <UnifiedNotificationBell
             variant="pill"
             enabled={Boolean(user && isSupabaseConfigured)}
@@ -646,15 +767,15 @@ export default function MainAppPage() {
         </div>
       </header>
 
-      {/* Vertically Centered Body (Zone 2/4) — Left-Aligned Grid, Max 4 Apps per Row */}
-      <main className="relative z-20 flex-1 flex flex-col justify-center w-full max-w-[1280px] mx-auto px-4 sm:px-8 py-6">
+      {/* Vertically Centered Body (Zone 2/4) — Smartphone Launcher (<sm), Compact Cards (sm..md), Rich 4-Col Grid (lg+) */}
+      <main className="relative z-20 flex-1 flex flex-col justify-center w-full max-w-[1280px] mx-auto px-3.5 sm:px-8 py-4 sm:py-6">
         {isLoading ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 w-full justify-items-stretch">
+          <div className="grid grid-cols-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 gap-x-3 gap-y-4 sm:gap-3.5 lg:gap-5 w-full justify-items-stretch">
             {[1, 2, 3, 4].map((i) => (
-              <div
-                key={i}
-                className="h-28 sm:h-32 rounded-3xl bg-white/65 dark:bg-slate-800/60 border border-white/80 animate-pulse"
-              />
+              <div key={i} className="flex flex-col items-center gap-2 sm:block">
+                <div className="size-14 rounded-2xl sm:w-full sm:h-24 lg:h-32 sm:rounded-2xl lg:rounded-3xl bg-white/65 dark:bg-slate-800/60 border border-white/80 animate-pulse" />
+                <div className="sm:hidden h-3 w-16 rounded-full bg-white/65 dark:bg-slate-800/60 animate-pulse" />
+              </div>
             ))}
           </div>
         ) : tiles.length === 0 ? (
@@ -696,12 +817,27 @@ export default function MainAppPage() {
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 w-full justify-items-stretch">
+            <div
+              data-testid="mainapp-tile-grid"
+              className="grid grid-cols-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 gap-x-3 gap-y-4 sm:gap-3.5 lg:gap-5 w-full justify-items-stretch"
+            >
               {tiles.map((tile, idx) => {
                 const isFocused = idx === focusedIndex;
                 const isLaunching = launchingId === tile.id;
                 const isMaint = tile.status === 'MAINTENANCE';
                 const palette = tilePalettes[tile.id] ?? DEFAULT_TILE_PALETTE;
+                const surfaceTextClass = palette.isLightSurface
+                  ? 'sm:text-slate-900'
+                  : 'sm:text-white';
+                const surfaceRolePillClass = palette.isLightSurface
+                  ? 'sm:bg-slate-900/15 sm:text-slate-900'
+                  : 'sm:bg-black/20 sm:text-white/95';
+                const surfaceIconGlassClass = palette.isLightSurface
+                  ? 'sm:bg-slate-900/12! sm:border-slate-900/15'
+                  : 'sm:bg-white/20! sm:border-white/30';
+                const iconGlyphColorClass = palette.isLightSurface
+                  ? 'text-slate-900'
+                  : 'text-white';
 
                 return (
                   <button
@@ -711,9 +847,13 @@ export default function MainAppPage() {
                     }}
                     type="button"
                     data-tile-id={tile.id}
+                    data-surface-light={palette.isLightSurface ? 'true' : 'false'}
                     onMouseEnter={() => setFocusedIndex(idx)}
                     onFocus={() => setFocusedIndex(idx)}
-                    onClick={(e) => void handleActivateTile(tile, e)}
+                    onClick={(e) => {
+                      setFocusedIndex(idx);
+                      void handleActivateTile(tile, e);
+                    }}
                     disabled={isLaunching}
                     style={
                       {
@@ -721,71 +861,103 @@ export default function MainAppPage() {
                         '--tile-glow': palette.glow,
                       } as React.CSSProperties
                     }
-                    className={`mainapp-tile-card w-full min-h-[112px] sm:min-h-[124px] rounded-3xl px-4 py-4 flex items-center gap-3.5 text-left text-white focus:outline-none border-2 ${
+                    className={`mainapp-tile-card group relative w-full max-sm:bg-none! max-sm:bg-transparent! max-sm:border-transparent! max-sm:shadow-none! max-sm:overflow-visible! max-sm:transform-none! max-sm:pt-2 max-sm:px-1 max-sm:pb-1 max-sm:min-h-0 flex flex-col items-center justify-start text-center gap-1.5 sm:flex-row sm:items-center sm:text-left sm:min-h-[88px] lg:min-h-[124px] sm:rounded-2xl lg:rounded-3xl sm:px-3 sm:py-3 lg:px-4 lg:py-4 sm:gap-2.5 lg:gap-3.5 focus:outline-none border-2 ${surfaceTextClass} ${
                       isFocused
-                        ? 'is-focused border-white dark:border-white/95'
-                        : 'border-white/55 dark:border-white/20 opacity-95'
+                        ? 'is-focused sm:border-white sm:dark:border-white/95'
+                        : 'sm:border-white/55 sm:dark:border-white/20 sm:opacity-95'
                     } ${isMaint ? 'opacity-65 grayscale-[25%]' : ''}`}
                   >
-                    {/* Click Ripple */}
+                    {/* Subtle BMA Thai-Motif Geometric Overlay on Tablet & Desktop cards */}
+                    <TileMotifOverlay
+                      variant={palette.motifVariant}
+                      accent={palette.accent}
+                      isLightSurface={palette.isLightSurface}
+                      className="hidden sm:block"
+                    />
+
+                    {/* Click Ripple (Tablet & Desktop cards only; mobile uses overflow-visible for focus ring) */}
                     {ripple && ripple.tileId === tile.id && (
                       <span
                         key={ripple.key}
                         onAnimationEnd={() => setRipple(null)}
-                        className="mainapp-click-ripple"
+                        className="mainapp-click-ripple hidden sm:block"
                         style={{ left: ripple.x, top: ripple.y }}
                       />
                     )}
 
                     {/* Top-Right Status / Pending Pill */}
                     {tile.kind === 'admin' && tile.pendingCount > 0 ? (
-                      <span className="absolute top-2.5 right-3 min-w-[20px] h-5 px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center shadow">
+                      <span className="absolute top-0.5 right-2 sm:top-2 sm:right-2.5 lg:top-2.5 lg:right-3 z-20 min-w-[20px] h-5 px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center shadow">
                         {tile.pendingCount > 99 ? '99+' : tile.pendingCount}
                       </span>
                     ) : isMaint ? (
-                      <span className="absolute top-2.5 right-3 px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-300 text-slate-950 shadow-xs">
+                      <span className="absolute top-0.5 right-1 sm:top-2 sm:right-2.5 lg:top-2.5 lg:right-3 z-20 px-1.5 sm:px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-black bg-amber-300 text-slate-950 shadow-xs">
                         ปิดปรับปรุง
                       </span>
                     ) : null}
 
-                    {/* Icon / Uploaded App Logo — always rendered in front of app name */}
+                    {/* Icon / Uploaded App Logo — Smartphone 56px tile on <sm, compact 40px on sm..md, rich 56px on lg+ */}
                     <div
-                      className={`w-13 h-13 sm:w-14 sm:h-14 flex items-center justify-center shrink-0 overflow-hidden ${
+                      style={{ background: palette.gradient }}
+                      className={`relative z-10 size-14 sm:size-10 lg:size-14 flex items-center justify-center shrink-0 overflow-hidden transition-transform duration-200 ${
                         tile.iconUrl
-                          ? 'bg-white/95 dark:bg-slate-900/90 p-1.5 rounded-xl shadow-sm'
-                          : 'rounded-2xl bg-white/20 backdrop-blur-xs border border-white/30'
+                          ? 'rounded-2xl sm:rounded-xl p-1.5 sm:p-0 sm:bg-none! sm:bg-transparent! shadow-md sm:shadow-none'
+                          : `rounded-2xl sm:rounded-xl lg:rounded-2xl shadow-md sm:shadow-none sm:bg-none! sm:backdrop-blur-xs border border-white/40 ${surfaceIconGlassClass}`
+                      } ${
+                        isFocused
+                          ? 'max-sm:ring-2 max-sm:ring-offset-2 max-sm:ring-[#006B43] max-sm:dark:ring-emerald-400 max-sm:ring-offset-[#E4F6EE] max-sm:dark:ring-offset-[#0F2320] max-sm:scale-105'
+                          : ''
                       }`}
                     >
+                      {/* Mobile-only Image-2 graphic sheen inside the 56px smartphone icon tile */}
+                      <TileMotifOverlay
+                        variant={palette.motifVariant}
+                        accent={palette.accent}
+                        isLightSurface={palette.isLightSurface}
+                        className="sm:hidden"
+                      />
+
                       {isLaunching ? (
                         <i
-                          className={`fa-solid fa-spinner fa-spin text-2xl ${
-                            tile.iconUrl ? 'text-slate-700 dark:text-white' : 'text-white'
-                          }`}
+                          className={`fa-solid fa-spinner fa-spin relative z-10 text-xl sm:text-lg lg:text-2xl ${iconGlyphColorClass}`}
                         />
                       ) : tile.iconUrl ? (
-                        <DriveImage
-                          src={tile.iconUrl}
-                          alt={tile.name}
-                          category="image"
-                          className="w-full h-full object-contain rounded-lg"
-                          fallback={
-                            <i
-                              className={`fa-solid ${tile.icon} text-2xl`}
-                              style={{ color: palette.accent }}
-                            />
-                          }
-                        />
+                        <div className="relative z-10 w-full h-full rounded-xl bg-white/95 dark:bg-slate-900/90 p-1 sm:p-1.5 flex items-center justify-center overflow-hidden shadow-xs">
+                          <DriveImage
+                            src={tile.iconUrl}
+                            alt={tile.name}
+                            category="image"
+                            className="w-full h-full object-contain rounded-lg"
+                            fallback={
+                              <i
+                                className={`fa-solid ${tile.icon} text-xl sm:text-lg lg:text-2xl`}
+                                style={{ color: palette.accent }}
+                              />
+                            }
+                          />
+                        </div>
                       ) : (
-                        <i className={`fa-solid ${tile.icon} text-2xl sm:text-3xl text-white drop-shadow-xs`} />
+                        <i
+                          className={`fa-solid ${tile.icon} relative z-10 text-2xl sm:text-lg lg:text-3xl ${iconGlyphColorClass} ${
+                            palette.isLightSurface ? '' : 'drop-shadow-xs'
+                          }`}
+                        />
                       )}
                     </div>
 
                     {/* Tile Label + Role Pill */}
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <span className="block font-extrabold text-sm sm:text-[15px] leading-snug line-clamp-2 text-white drop-shadow-xs">
+                    <div className="relative z-10 min-w-0 w-full sm:flex-1 space-y-0.5 sm:space-y-1 flex flex-col items-center sm:items-start">
+                      <span
+                        data-testid="mainapp-tile-label"
+                        className={`block font-semibold sm:font-extrabold text-[11px] sm:text-xs lg:text-[15px] leading-tight sm:leading-snug line-clamp-2 max-sm:text-slate-800 max-sm:dark:text-slate-100 ${surfaceTextClass} ${
+                          palette.isLightSurface ? '' : 'sm:drop-shadow-xs'
+                        }`}
+                      >
                         {tile.name}
                       </span>
-                      <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-black/20 text-white/95">
+                      <span
+                        className={`inline-block max-w-full truncate px-1.5 sm:px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-bold max-sm:bg-white/85 max-sm:dark:bg-slate-800/85 max-sm:text-slate-600 max-sm:dark:text-emerald-200 max-sm:border max-sm:border-slate-200/70 max-sm:dark:border-emerald-800/50 ${surfaceRolePillClass}`}
+                      >
                         {tile.roleLabel}
                       </span>
                     </div>
@@ -806,15 +978,20 @@ export default function MainAppPage() {
                 {/* Selected App Icon / Logo — gradient synced with activePalette */}
                 <div
                   data-testid="mainapp-footer-icon"
-                  className={`w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center shrink-0 overflow-hidden shadow-xs border border-white/60 dark:border-emerald-700/50 transition-all duration-200 ${
+                  className={`relative w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center shrink-0 overflow-hidden shadow-xs border border-white/60 dark:border-emerald-700/50 transition-all duration-200 ${
                     activeTile.iconUrl ? 'p-1' : ''
                   }`}
                   style={{
                     background: activePalette.gradient,
                   }}
                 >
+                  <TileMotifOverlay
+                    variant={activePalette.motifVariant}
+                    accent={activePalette.accent}
+                    isLightSurface={activePalette.isLightSurface}
+                  />
                   {activeTile.iconUrl ? (
-                    <div className="w-full h-full rounded-xl bg-white/95 dark:bg-slate-900/90 p-1 flex items-center justify-center overflow-hidden">
+                    <div className="relative z-10 w-full h-full rounded-xl bg-white/95 dark:bg-slate-900/90 p-1 flex items-center justify-center overflow-hidden">
                       <DriveImage
                         src={activeTile.iconUrl}
                         alt={activeTile.name}
@@ -829,7 +1006,11 @@ export default function MainAppPage() {
                       />
                     </div>
                   ) : (
-                    <i className={`fa-solid ${activeTile.icon} text-xl sm:text-2xl text-white`} />
+                    <i
+                      className={`fa-solid ${activeTile.icon} relative z-10 text-xl sm:text-2xl ${
+                        activePalette.isLightSurface ? 'text-slate-900' : 'text-white'
+                      }`}
+                    />
                   )}
                 </div>
 
@@ -895,7 +1076,7 @@ export default function MainAppPage() {
 
               {/* Keyboard Hint + Prominent Launch Button */}
               <div className="flex flex-wrap sm:flex-nowrap items-center justify-between md:justify-end gap-3 shrink-0">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/70 dark:bg-slate-800/80 border border-slate-200/80 dark:border-emerald-800/50 text-[11px] font-mono font-bold text-slate-500 dark:text-emerald-200/80">
+                <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/70 dark:bg-slate-800/80 border border-slate-200/80 dark:border-emerald-800/50 text-[11px] font-mono font-bold text-slate-500 dark:text-emerald-200/80">
                   <i className="fa-regular fa-keyboard text-[#00744B] dark:text-emerald-400" />
                   ← ↑ ↓ → / Enter
                 </span>
@@ -904,7 +1085,7 @@ export default function MainAppPage() {
                   type="button"
                   disabled={Boolean(launchingId) || activeTile.status === 'MAINTENANCE'}
                   onClick={() => void handleActivateTile(activeTile)}
-                  className="bma-btn-primary px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold shadow-md whitespace-nowrap"
+                  className="bma-btn-primary w-full sm:w-auto justify-center px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold shadow-md whitespace-nowrap"
                 >
                   {launchingId === activeTile.id ? (
                     <>
