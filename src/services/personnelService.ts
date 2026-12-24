@@ -165,6 +165,26 @@ export const personnelService = {
     if (error) throw new Error(error.message);
   },
 
+  async updatePersonnelSignature(
+    personnelId: string,
+    signaturePath: string | null
+  ): Promise<void> {
+    if (!personnelId?.trim()) {
+      throw new Error('ไม่พบรหัสบุคลากรสำหรับอัปเดตลายเซ็น');
+    }
+    const cleanPath = signaturePath ? signaturePath.trim() || null : null;
+    const { data, error } = await supabase
+      .from('personnel')
+      .update({ signature_path: cleanPath })
+      .eq('id', personnelId)
+      .select('id')
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data) {
+      throw new Error('ไม่มีสิทธิ์แก้ไขลายเซ็นของบุคลากรท่านนี้ หรือไม่พบข้อมูลบุคลากรในขอบเขตที่ดูแล');
+    }
+  },
+
   async getDashboardStats(): Promise<DashboardStatsResponse> {
     const { data, error } = await supabase.rpc('fn_dashboard_stats');
     if (error) throw new Error(error.message);

@@ -11,6 +11,7 @@ import {
   uploadToGoogleDrive,
 } from '@/services/driveStorageService';
 import { showDriveNotConfiguredAlert } from '@/lib/confirmHelpers';
+import { confirmDialog } from '@/stores/useConfirmStore';
 import { sanitizeImageUrl } from '@/components/layout/SystemUpdateModal';
 import { DriveImage } from '@/components/common/DriveImage';
 import { SignatureCropModal } from '@/components/common/SignatureCropModal';
@@ -47,6 +48,7 @@ export function SignaturePadUploader({
   subFolderName,
   signerName,
   deferDriveDelete = false,
+  confirmBeforeRemove = false,
   onUploaded,
   onRemove,
 }: {
@@ -55,6 +57,7 @@ export function SignaturePadUploader({
   subFolderName?: string;
   signerName?: string;
   deferDriveDelete?: boolean;
+  confirmBeforeRemove?: boolean;
   onUploaded: (url: string) => void | Promise<void>;
   onRemove?: () => void | Promise<void>;
 }) {
@@ -74,9 +77,8 @@ export function SignaturePadUploader({
     e.target.value = '';
     if (!file) return;
 
-    const allowedMimes = new Set(['image/png', 'image/jpeg', 'image/webp']);
-    const mimeType = file.type || 'image/png';
-    if (!allowedMimes.has(mimeType)) {
+    const mimeType = (file.type || '').trim().toLowerCase();
+    if (mimeType !== '' && !mimeType.startsWith('image/')) {
       showToast('รองรับเฉพาะไฟล์รูปภาพ PNG, JPG หรือ WebP เท่านั้น', 'error');
       return;
     }
@@ -111,7 +113,9 @@ export function SignaturePadUploader({
 
   const handleCropConfirm = async (processedFile: File) => {
     setUploading(true);
+    let uploadedUrl: string | null = null;
     try {
+      const oldUrl = value;
       const dataUrl = await readFileAsDataUrl(processedFile);
       const res = await uploadToGoogleDrive({
         base64DataUrl: dataUrl,
@@ -120,9 +124,16 @@ export function SignaturePadUploader({
         category: 'signature',
         settings,
         subFolderName,
-        replaceFileUrl: deferDriveDelete ? undefined : value || undefined,
       });
+      uploadedUrl = res.url;
       await onUploaded(res.url);
+      if (!deferDriveDelete && oldUrl && oldUrl !== res.url) {
+        void deleteFromGoogleDrive({
+          fileUrlOrId: oldUrl,
+          category: 'signature',
+          settings,
+        });
+      }
       setPendingCropFile(null);
       if (res.sharingWarning) {
         showToast(res.sharingWarning, 'warning');
@@ -130,6 +141,13 @@ export function SignaturePadUploader({
         showToast('อัปโหลดไฟล์ลายเซ็นไปยัง Google Drive สำเร็จ', 'success');
       }
     } catch (err) {
+      if (uploadedUrl) {
+        void deleteFromGoogleDrive({
+          fileUrlOrId: uploadedUrl,
+          category: 'signature',
+          settings,
+        });
+      }
       if (err instanceof DriveNotConfiguredError) {
         await showDriveNotConfiguredAlert(err.missingLabel, isSuperAdmin, () => navigate('/settings/system?tab=gdrive'));
       } else {
@@ -142,6 +160,19 @@ export function SignaturePadUploader({
 
   const handleRemoveClick = async () => {
     if (!onRemove || removing) return;
+    if (confirmBeforeRemove) {
+      const ok = await confirmDialog({
+        variant: 'danger',
+        icon: 'fa-solid fa-trash-can',
+        title: 'ยืนยันการลบลายเซ็น',
+        message: signerName
+          ? `ต้องการลบลายเซ็นของ ${signerName} ออกจากระบบและ Google Drive ใช่หรือไม่?`
+          : 'ต้องการลบลายเซ็นนี้ออกจากระบบและ Google Drive ใช่หรือไม่?',
+        confirmText: 'ลบลายเซ็น',
+        cancelText: 'ยกเลิก',
+      });
+      if (!ok) return;
+    }
     setRemoving(true);
     try {
       const oldUrl = value;
@@ -162,6 +193,7 @@ export function SignaturePadUploader({
   };
 
   const currentUrl = sanitizeImageUrl(value);
+  const isBusy = uploading || removing || loadingEdit;
 
   return (
     <div className="space-y-3">
@@ -208,13 +240,33 @@ export function SignaturePadUploader({
                 <i className={`fa-solid ${loadingEdit ? 'fa-spinner fa-spin' : 'fa-sliders'} text-[11px]`} />
                 {loadingEdit ? 'กำลังโหลด...' : 'แก้ไขลายเซ็น'}
               </button>
-              <label className="px-3 py-1.5 rounded-lg bg-[#00744B] hover:bg-[#005B2E] text-white text-xs font-bold cursor-pointer transition inline-flex items-center gap-1.5">
+              <label
+                className={`px-3 py-1.5 rounded-lg bg-[#00744B] hover:bg-[#005B2E] text-white text-xs font-bold transition inline-flex items-center gap-1.5 ${
+                  isBusy ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
+                }`}
+              >
                 <i className={`fa-solid ${uploading ? 'fa-spinner fa-spin' : 'fa-upload'}`} />
                 {uploading ? 'กำลังอัปโหลด...' : 'เปลี่ยนรูปลายเซ็น'}
                 <input
                   type="file"
                   accept="image/png,image/jpeg,image/webp"
-                  disabled={uploading}
+                  disabled={isBusy}
+                  onChange={handleFileChange}
+                  className="hidden"
+                />
+              </label>
+              <label
+                className={`px-2.5 py-1.5 rounded-lg border border-sky-300 dark:border-sky-700 bg-sky-50/70 dark:bg-sky-950/30 text-xs font-bold text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/50 transition inline-flex items-center gap-1.5 ${
+                  isBusy ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
+                }`}
+              >
+                <i className="fa-solid fa-camera text-[11px]" />
+                ถ่ายรูปใหม่
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  disabled={isBusy}
                   onChange={handleFileChange}
                   className="hidden"
                 />
@@ -223,7 +275,7 @@ export function SignaturePadUploader({
                 <button
                   type="button"
                   onClick={handleRemoveClick}
-                  disabled={removing || uploading}
+                  disabled={isBusy}
                   className="px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-800 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition disabled:opacity-50 inline-flex items-center gap-1.5"
                 >
                   <i className={`fa-solid ${removing ? 'fa-spinner fa-spin' : 'fa-trash'}`} />
@@ -234,26 +286,52 @@ export function SignaturePadUploader({
           </div>
         </div>
       ) : (
-        <label className="flex flex-col items-center justify-center gap-2.5 p-6 rounded-xl border-2 border-dashed border-emerald-300 dark:border-emerald-800 bg-emerald-50/40 dark:bg-emerald-950/20 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 cursor-pointer transition text-center">
+        <div className="flex flex-col items-center justify-center gap-3 p-6 rounded-xl border-2 border-dashed border-emerald-300 dark:border-emerald-800 bg-emerald-50/40 dark:bg-emerald-950/20 transition text-center">
           <div className="w-12 h-12 rounded-2xl bg-emerald-100 dark:bg-emerald-900/60 text-[#00744B] dark:text-emerald-300 flex items-center justify-center text-xl">
             <i className={`fa-solid ${uploading ? 'fa-spinner fa-spin' : 'fa-cloud-arrow-up'}`} />
           </div>
           <div className="space-y-0.5">
             <div className="text-sm font-extrabold text-slate-800 dark:text-white">
-              {uploading ? 'กำลังอัปโหลดไฟล์ลายเซ็นไปยัง Google Drive...' : 'คลิกเพื่ออัปโหลดไฟล์รูปลายเซ็น'}
+              {uploading ? 'กำลังอัปโหลดไฟล์ลายเซ็นไปยัง Google Drive...' : 'อัปโหลดหรือถ่ายรูปลายเซ็นอิเล็กทรอนิกส์'}
             </div>
             <div className="text-xs text-slate-500 dark:text-slate-400">
-              รองรับไฟล์ PNG (แนะนำพื้นใส), JPG หรือ WebP สำหรับใช้งานบนเอกสารราชการ
+              รองรับไฟล์ PNG (แนะนำพื้นใส), JPG หรือ WebP หรือถ่ายรูปลายเซ็นบนกระดาษขาวด้วยกล้อง
             </div>
           </div>
-          <input
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            disabled={uploading}
-            onChange={handleFileChange}
-            className="hidden"
-          />
-        </label>
+          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+            <label
+              className={`px-4 py-2 rounded-xl bg-[#00744B] hover:bg-[#005B2E] text-white text-xs font-extrabold transition shadow-xs inline-flex items-center gap-1.5 ${
+                isBusy ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
+              }`}
+            >
+              <i className={`fa-solid ${uploading ? 'fa-spinner fa-spin' : 'fa-upload'}`} />
+              เลือกไฟล์รูปลายเซ็น
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                disabled={isBusy}
+                onChange={handleFileChange}
+                className="hidden"
+              />
+            </label>
+            <label
+              className={`px-4 py-2 rounded-xl border border-sky-300 dark:border-sky-700 bg-white dark:bg-slate-900 hover:bg-sky-50 dark:hover:bg-sky-950/40 text-sky-700 dark:text-sky-300 text-xs font-extrabold transition shadow-xs inline-flex items-center gap-1.5 ${
+                isBusy ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
+              }`}
+            >
+              <i className="fa-solid fa-camera" />
+              ถ่ายรูปลายเซ็น (กล้อง)
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                disabled={isBusy}
+                onChange={handleFileChange}
+                className="hidden"
+              />
+            </label>
+          </div>
+        </div>
       )}
       <SignatureCropModal
         open={Boolean(pendingCropFile)}

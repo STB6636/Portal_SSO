@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ResponsiveModal } from '@/components/common/ResponsiveModal';
 import { DriveImage } from '@/components/common/DriveImage';
 import { RoleBadge } from '@/components/common/RoleBadge';
 import { PersonnelFormModal, type PersonnelFormTab } from '@/components/admin/PersonnelFormModal';
+import { AdminSignatureModal } from '@/components/admin/AdminSignatureModal';
 import { sanitizeImageUrl } from '@/components/layout/SystemUpdateModal';
 import { openKp7PrintTab } from '@/features/kp7-canvas/kp7Navigation';
 import { useSettings } from '@/contexts/SettingsContext';
@@ -79,10 +80,18 @@ export function PersonnelProfileModal({
   const [activeTab, setActiveTab] = useState<ProfileTabId>('personal');
   const [revealCid, setRevealCid] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [signatureModalOpen, setSignatureModalOpen] = useState(false);
 
   const resolvedId = personnelId || initialPerson?.id || null;
 
-  const { data: fetchedPerson } = useQuery({
+  useEffect(() => {
+    if (!open) {
+      setSignatureModalOpen(false);
+      setEditOpen(false);
+    }
+  }, [open, resolvedId]);
+
+  const { data: fetchedPerson, refetch: refetchPerson } = useQuery({
     queryKey: QUERY_KEYS.personnelById(resolvedId || ''),
     queryFn: () => personnelService.getPersonnelById(resolvedId!),
     enabled: Boolean(open && resolvedId),
@@ -337,6 +346,16 @@ export function PersonnelProfileModal({
                 <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 py-5 text-center text-[11px] text-slate-400">
                   ยังไม่มีไฟล์ลายเซ็นในระบบ
                 </div>
+              )}
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => setSignatureModalOpen(true)}
+                  className="w-full py-2 px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-extrabold transition inline-flex items-center justify-center gap-1.5"
+                >
+                  <i className={`fa-solid ${sigUrl ? 'fa-pen-to-square' : 'fa-signature'}`} />
+                  {sigUrl ? 'จัดการลายเซ็น' : 'เพิ่มลายเซ็น'}
+                </button>
               )}
             </div>
           </aside>
@@ -860,6 +879,25 @@ export function PersonnelProfileModal({
           initialTab={activeTabMeta.formTab}
           zIndexClass="z-[9995]"
           onSaved={handleSavedFromEdit}
+        />
+      )}
+
+      {/* Stacked Quick Signature CRUD Modal (z-[9995] above PersonnelProfileModal z-[9990]) */}
+      {canEdit && (
+        <AdminSignatureModal
+          open={signatureModalOpen}
+          person={person}
+          zIndexClass="z-[9995]"
+          onClose={() => setSignatureModalOpen(false)}
+          onUpdated={async () => {
+            if (resolvedId) {
+              await qc.invalidateQueries({ queryKey: QUERY_KEYS.personnelById(resolvedId) });
+              await refetchPerson();
+            }
+            void qc.invalidateQueries({ queryKey: ['personnel'] });
+            void qc.invalidateQueries({ queryKey: ['users'] });
+            onUpdated?.();
+          }}
         />
       )}
     </>

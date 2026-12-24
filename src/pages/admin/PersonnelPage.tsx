@@ -5,6 +5,7 @@ import { AdminLayout } from '@/components/layout/AdminLayout';
 import { OrgHierarchyFilter } from '@/components/common/OrgHierarchyFilter';
 import { StatusTagChips } from '@/components/common/StatusTagChips';
 import { PersonnelFormModal } from '@/components/admin/PersonnelFormModal';
+import { AdminSignatureModal } from '@/components/admin/AdminSignatureModal';
 import { PersonnelProfileModal } from '@/components/personnel/PersonnelProfileModal';
 import { openKp7PrintTab } from '@/features/kp7-canvas/kp7Navigation';
 import {
@@ -118,6 +119,7 @@ export default function PersonnelPage() {
   const [selectedStatusIds, setSelectedStatusIds] = useState<string[]>([]);
   const [selectedEmploymentTypeIds, setSelectedEmploymentTypeIds] = useState<string[]>([]);
   const [selectedPositionTypeIds, setSelectedPositionTypeIds] = useState<string[]>([]);
+  const [signatureFilter, setSignatureFilter] = useState<'ALL' | 'HAS_SIG' | 'NO_SIG'>('ALL');
   const [orgFilter, setOrgFilter] = useState<OrgFilterState>({
     bureauId: '',
     officeId: '',
@@ -127,6 +129,7 @@ export default function PersonnelPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<PersonnelDirectoryItem | null>(null);
   const [viewingPerson, setViewingPerson] = useState<PersonnelDirectoryItem | null>(null);
+  const [signatureTarget, setSignatureTarget] = useState<PersonnelDirectoryItem | null>(null);
   const [exporting, setExporting] = useState(false);
   const [downloadingTpl, setDownloadingTpl] = useState(false);
   const [provisioningId, setProvisioningId] = useState<string | null>(null);
@@ -256,17 +259,40 @@ export default function PersonnelPage() {
     [baseForPositionTypeChips, master.positionTypes]
   );
 
+  // Signature status counts scoped to current org/search/status/employment/position filters
+  const baseForSignatureFilter = useMemo(
+    () =>
+      statusScopedBase.filter(
+        (r) =>
+          matchesMultiSelect(selectedEmploymentTypeIds, r.employment_type_id) &&
+          matchesMultiSelect(selectedPositionTypeIds, r.position_type_id)
+      ),
+    [statusScopedBase, selectedEmploymentTypeIds, selectedPositionTypeIds]
+  );
+
+  const hasSigCount = useMemo(
+    () => baseForSignatureFilter.filter((r) => Boolean(r.signature_path?.trim())).length,
+    [baseForSignatureFilter]
+  );
+  const noSigCount = baseForSignatureFilter.length - hasSigCount;
+
   // Default "ทั้งหมด (ปฏิบัติงาน)" shows ONLY working statuses (ปฏิบัติราชการ + ช่วยราชการ).
   // Non-working status chips (ลาออก/พ้นสภาพ, เกษียณอายุราชการ, โอน/ย้าย, etc.) remain clickable
   // so admins can inspect historical records when explicitly selected.
   const tableSections = useMemo<StatusTableSection[]>(() => {
+    const matchesSig = (r: PersonnelDirectoryItem) => {
+      if (signatureFilter === 'HAS_SIG') return Boolean(r.signature_path?.trim());
+      if (signatureFilter === 'NO_SIG') return !r.signature_path?.trim();
+      return true;
+    };
+
     const targetStatuses = isAllMode
       ? sortedStatuses.filter((st) => isWorkingStatusLookup(st))
       : sortedStatuses.filter((st) => selectedStatusIds.includes(st.id));
 
     const sections: StatusTableSection[] = targetStatuses.map((st) => {
       const sourceRows = isAllMode ? workingForStatusChips : baseForStatusChips;
-      const sectionRows = sourceRows.filter((r) => r.status_id === st.id);
+      const sectionRows = sourceRows.filter((r) => r.status_id === st.id && matchesSig(r));
       return {
         id: st.id,
         label: st.name_th,
@@ -279,7 +305,7 @@ export default function PersonnelPage() {
     if (isAllMode) {
       const placedIds = new Set(sections.flatMap((sec) => sec.rows.map((r) => r.id)));
       const unassignedWorkingRows = workingForStatusChips.filter(
-        (r) => !placedIds.has(r.id)
+        (r) => !placedIds.has(r.id) && matchesSig(r)
       );
       if (unassignedWorkingRows.length > 0) {
         sections.push({
@@ -293,7 +319,7 @@ export default function PersonnelPage() {
     }
 
     return sections;
-  }, [isAllMode, selectedStatusIds, sortedStatuses, baseForStatusChips, workingForStatusChips]);
+  }, [isAllMode, selectedStatusIds, sortedStatuses, baseForStatusChips, workingForStatusChips, signatureFilter]);
 
   const filtered = useMemo(
     () => tableSections.flatMap((sec) => sec.rows),
@@ -630,6 +656,59 @@ export default function PersonnelPage() {
                 onChange={setSelectedPositionTypeIds}
               />
             </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-bold text-slate-500">
+                กรองตามสถานะลายเซ็นอิเล็กทรอนิกส์:
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSignatureFilter('ALL')}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold transition inline-flex items-center gap-1.5 border ${
+                    signatureFilter === 'ALL'
+                      ? 'bg-[#00744B] text-white border-[#00744B] shadow-xs'
+                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <i className="fa-solid fa-signature text-[11px]" />
+                  <span>ลายเซ็น: ทั้งหมด</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold ${
+                      signatureFilter === 'ALL'
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {baseForSignatureFilter.length.toLocaleString()}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSignatureFilter('HAS_SIG')}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold transition inline-flex items-center gap-1.5 border ${
+                    signatureFilter === 'HAS_SIG'
+                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                      : 'bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/40'
+                  }`}
+                >
+                  <i className="fa-solid fa-circle-check text-[11px]" />
+                  <span>มีลายเซ็นแล้ว ({hasSigCount.toLocaleString()})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSignatureFilter('NO_SIG')}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold transition inline-flex items-center gap-1.5 border ${
+                    signatureFilter === 'NO_SIG'
+                      ? 'bg-amber-500 text-white border-amber-500 shadow-xs'
+                      : 'bg-amber-50/70 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800 hover:bg-amber-100/80 dark:hover:bg-amber-900/40'
+                  }`}
+                >
+                  <i className="fa-solid fa-circle-exclamation text-[11px]" />
+                  <span>ยังไม่มีลายเซ็น ({noSigCount.toLocaleString()})</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -765,6 +844,25 @@ export default function PersonnelPage() {
                                         type="button"
                                         onClick={(e) => {
                                           e.stopPropagation();
+                                          setSignatureTarget(item);
+                                        }}
+                                        className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                                          item.signature_path?.trim()
+                                            ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50'
+                                            : 'bg-slate-100 dark:bg-slate-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40'
+                                        }`}
+                                        title={
+                                          item.signature_path?.trim()
+                                            ? 'จัดการลายเซ็น (มีลายเซ็นแล้ว)'
+                                            : 'เพิ่มลายเซ็นบุคลากร (ยังไม่มีลายเซ็น)'
+                                        }
+                                      >
+                                        <i className="fa-solid fa-signature" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
                                           openKp7PrintTab(item.id);
                                         }}
                                         className="px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100 font-bold"
@@ -831,6 +929,27 @@ export default function PersonnelPage() {
         onClose={() => setModalOpen(false)}
         initial={editing}
         onSaved={() => void invalidateAllRelated()}
+      />
+
+      <AdminSignatureModal
+        open={Boolean(signatureTarget)}
+        person={signatureTarget}
+        onClose={() => setSignatureTarget(null)}
+        onUpdated={async (nextSignatureUrl) => {
+          const targetId = signatureTarget?.id;
+          setSignatureTarget((prev) =>
+            prev ? { ...prev, signature_path: nextSignatureUrl } : prev
+          );
+          setViewingPerson((prev) =>
+            prev && targetId && prev.id === targetId
+              ? { ...prev, signature_path: nextSignatureUrl }
+              : prev
+          );
+          if (targetId) {
+            await qc.invalidateQueries({ queryKey: QUERY_KEYS.personnelById(targetId) });
+          }
+          await invalidateAllRelated();
+        }}
       />
     </AdminLayout>
   );
