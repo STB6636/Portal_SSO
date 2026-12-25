@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ResponsiveModal } from '@/components/common/ResponsiveModal';
@@ -15,6 +15,7 @@ import { useScopedPermissions } from '@/hooks/useScopedPermissions';
 import { useUiStore } from '@/stores/useUiStore';
 import { authService } from '@/services/authService';
 import { personnelService } from '@/services/personnelService';
+import { securityService } from '@/services/securityService';
 import {
   DriveNotConfiguredError,
   buildPersonnelSubFolderName,
@@ -65,6 +66,8 @@ export function MyProfileContent({
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [removingPhoto, setRemovingPhoto] = useState(false);
   const [editSelfOpen, setEditSelfOpen] = useState(false);
+  const [personalEmail, setPersonalEmail] = useState(user?.email || '');
+  const [savingPersonalEmail, setSavingPersonalEmail] = useState(false);
 
   const personnelId = user?.personnel_id || null;
 
@@ -73,6 +76,11 @@ export function MyProfileContent({
     queryFn: () => personnelService.getPersonnelById(personnelId!),
     enabled: Boolean(personnelId),
   });
+
+  useEffect(() => {
+    const resolvedEmail = personRecord?.email ?? user?.email ?? '';
+    setPersonalEmail(resolvedEmail);
+  }, [personRecord?.email, user?.email]);
 
   const { data: timelines = EMPTY_TIMELINES, isLoading: loadingTimelines } = useQuery({
     queryKey: QUERY_KEYS.personnelTimelines(personnelId || ''),
@@ -164,6 +172,31 @@ export function MyProfileContent({
     await personnelService.updateOwnMedia(user.personnel_id, { signature_path: null });
     setUser({ ...user, signature_path: null });
     void qc.invalidateQueries({ queryKey: QUERY_KEYS.personnelById(user.personnel_id) });
+  };
+
+  const handleSavePersonalEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = personalEmail.trim();
+    if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmed)) {
+      showToast('กรุณากรอกรูปแบบอีเมลส่วนตัวให้ถูกต้อง', 'warning');
+      return;
+    }
+    setSavingPersonalEmail(true);
+    try {
+      const res = await securityService.updatePersonalEmail(trimmed);
+      setPersonalEmail(res.email);
+      if (user) {
+        setUser({ ...user, email: res.email });
+      }
+      if (personnelId) {
+        void qc.invalidateQueries({ queryKey: QUERY_KEYS.personnelById(personnelId) });
+      }
+      showToast('บันทึกอีเมลส่วนตัวเรียบร้อยแล้ว', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'บันทึกอีเมลส่วนตัวไม่สำเร็จ', 'error');
+    } finally {
+      setSavingPersonalEmail(false);
+    }
   };
 
   const handleChangePassword = async (e: React.FormEvent) => {
@@ -400,6 +433,42 @@ export function MyProfileContent({
                   </>
                 )}
               </div>
+
+              {/* Inline Editable Personal Email for OTP 2FA */}
+              <form
+                onSubmit={handleSavePersonalEmail}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-3.5 space-y-2 text-xs"
+              >
+                <label className="bma-label mb-0 flex items-center gap-1.5">
+                  <i className="fa-solid fa-envelope text-[#00744B] dark:text-emerald-400" />
+                  <span>อีเมลส่วนตัว (สำหรับรับ OTP 2FA)</span>
+                </label>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="email"
+                    value={personalEmail}
+                    onChange={(e) => setPersonalEmail(e.target.value)}
+                    placeholder="name@example.com"
+                    className="bma-input flex-1"
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingPersonalEmail}
+                    className="bma-btn-primary text-xs justify-center shrink-0 disabled:opacity-60"
+                  >
+                    <i
+                      className={`fa-solid ${
+                        savingPersonalEmail ? 'fa-spinner fa-spin' : 'fa-floppy-disk'
+                      }`}
+                    />
+                    <span>บันทึกอีเมล</span>
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  <i className="fa-solid fa-circle-info mr-1 text-emerald-600 dark:text-emerald-400" />
+                  แก้ไขเฉพาะอีเมลส่วนตัวในทะเบียนบุคลากร (<code>public.personnel.email</code>) สำหรับรับรหัส OTP 2FA ไม่กระทบชื่อผู้ใช้เข้าสู่ระบบ
+                </p>
+              </form>
             </div>
           )}
 

@@ -254,3 +254,35 @@ export interface OrgFilterState {
 }
 
 export type DriveFileCategory = 'image' | 'signature' | 'document' | 'logo';
+
+export interface LegalConsentStatus {
+  latest_version: string;
+  has_accepted: boolean;
+  accepted_at: string | null;
+  accepted_via_app: string | null;
+}
+
+export interface UserSecurityPreferences {
+  user_id: string;
+  two_fa_email_enabled: boolean;
+  two_fa_totp_enabled: boolean;
+  biometric_enabled: boolean;
+  email_otp_verified_at: string | null;
+  updated_at: string | null;
+}
+
+export interface UserWebAuthnCredential {
+  id: string;
+  credential_id: string;
+  device_name: string;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export interface SecurityStatusResponse {
+  email: string | null;
+  has_accepted_consent: boolean;
+  latest_consent_version: string;
+  preferences: UserSecurityPreferences;
+  credentials: UserWebAuthnCredential[];
+}

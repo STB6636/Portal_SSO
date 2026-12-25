@@ -1,10 +1,13 @@
-import { lazy, Suspense } from 'react';
-import { BrowserRouter, HashRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { BrowserRouter, HashRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { getAppRouterConfig } from '@/lib/routerMode';
+import { isSupabaseConfigured, supabase } from '@/lib/supabaseClient';
 import { useAppBootstrap } from '@/hooks/useAppBootstrap';
 import { useAuthStore } from '@/stores/useAuthStore';
+import { securityService } from '@/services/securityService';
 import { ToastContainer } from '@/components/common/ToastContainer';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
+import { LegalConsentModal } from '@/components/auth/LegalConsentModal';
 import { RouteGuard } from '@/components/auth/RouteGuard';
 import { AdminShell } from '@/components/layout/AdminShell';
 import MainAppPage from '@/pages/MainAppPage';
@@ -60,6 +63,78 @@ function PortalSplashLoader() {
       </div>
       <p className="text-xs font-bold tracking-wide text-emerald-200/90">กำลังเข้าสู่ระบบ Portal SSO...</p>
     </div>
+  );
+}
+
+const CONSENT_EXEMPT_PATHS = new Set([
+  '/login',
+  '/register',
+  '/setup',
+  '/forgot-credential',
+  '/reset-credential',
+  '/auth/callback',
+  '/force-change-credential',
+]);
+
+export function LegalConsentGate({
+  supabaseConfigured = isSupabaseConfigured,
+}: { supabaseConfigured?: boolean } = {}) {
+  const { initialized, user, clearAuth } = useAuthStore();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const [checkedUserId, setCheckedUserId] = useState<string | null>(null);
+  const [needsConsent, setNeedsConsent] = useState(false);
+  const [consentVersion, setConsentVersion] = useState('2026.1');
+
+  const isExempt = CONSENT_EXEMPT_PATHS.has(location.pathname);
+
+  useEffect(() => {
+    if (!user) {
+      setCheckedUserId(null);
+      setNeedsConsent(false);
+      return;
+    }
+    if (!initialized || !supabaseConfigured || isExempt) return;
+    if (checkedUserId === user.id) return;
+
+    let cancelled = false;
+    securityService
+      .getSecurityStatus()
+      .then((status) => {
+        if (cancelled) return;
+        setCheckedUserId(user.id);
+        setConsentVersion(status.latest_consent_version || '2026.1');
+        setNeedsConsent(!status.has_accepted_consent);
+      })
+      .catch(() => {
+        // Fail-open gracefully if endpoint is unavailable on un-migrated environments
+        if (cancelled) return;
+        setCheckedUserId(user.id);
+        setNeedsConsent(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [initialized, supabaseConfigured, user, isExempt, checkedUserId]);
+
+  if (!user || isExempt || !needsConsent) return null;
+
+  return (
+    <LegalConsentModal
+      open
+      version={consentVersion}
+      acceptedViaApp="PORTAL_SSO"
+      onAccepted={() => setNeedsConsent(false)}
+      onDeclineLogout={async () => {
+        await supabase.auth.signOut().catch(() => {});
+        clearAuth();
+        setNeedsConsent(false);
+        setCheckedUserId(null);
+        navigate('/login', { replace: true });
+      }}
+    />
   );
 }
 
@@ -241,6 +316,7 @@ function AppRoutes() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>
+      <LegalConsentGate />
       <ToastContainer />
       <ConfirmDialog />
     </>

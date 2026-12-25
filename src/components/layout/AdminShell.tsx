@@ -24,6 +24,7 @@ import { SystemUpdateModal, sanitizeImageUrl } from './SystemUpdateModal';
 import { DriveImage } from '@/components/common/DriveImage';
 import { RoleBadge } from '@/components/common/RoleBadge';
 import { MyProfileModal } from '@/components/profile/MyProfileModal';
+import { SecuritySettingsModal } from '@/components/profile/SecuritySettingsModal';
 
 export interface ShellHeaderMeta {
   path: string;
@@ -82,6 +83,7 @@ export function AdminShell({ children }: { children?: React.ReactNode }) {
   const [quickOpen, setQuickOpen] = useState(false);
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [myProfileOpen, setMyProfileOpen] = useState(false);
+  const [securitySettingsOpen, setSecuritySettingsOpen] = useState(false);
   const bellRef = useRef<HTMLDivElement | null>(null);
   const quickRef = useRef<HTMLDivElement | null>(null);
   const avatarRef = useRef<HTMLDivElement | null>(null);
@@ -699,6 +701,18 @@ export function AdminShell({ children }: { children?: React.ReactNode }) {
                       role="menuitem"
                       onClick={() => {
                         setAvatarOpen(false);
+                        setSecuritySettingsOpen(true);
+                      }}
+                      className="w-full text-left px-3 py-2 rounded-xl hover:bg-emerald-50 dark:hover:bg-slate-800 flex items-center gap-2.5 text-xs font-bold text-slate-700 dark:text-slate-200 transition"
+                    >
+                      <i className="fa-solid fa-shield-halved text-[#00744B] dark:text-emerald-400 w-4 text-center" />
+                      <span>ตั้งค่าความปลอดภัย</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAvatarOpen(false);
                         void handleLogout();
                       }}
                       className="w-full text-left px-3 py-2 rounded-xl hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-2.5 text-xs font-bold text-rose-600 dark:text-rose-400 transition"
@@ -759,6 +773,7 @@ export function AdminShell({ children }: { children?: React.ReactNode }) {
 
       <SystemUpdateModal open={showUpdateModal} onClose={dismissModal} settings={settings} versionInfo={versionInfo} />
       <MyProfileModal open={myProfileOpen} onClose={() => setMyProfileOpen(false)} />
+      <SecuritySettingsModal open={securitySettingsOpen} onClose={() => setSecuritySettingsOpen(false)} />
     </div>
   );
 }

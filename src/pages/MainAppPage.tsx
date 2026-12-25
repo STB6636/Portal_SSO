@@ -23,6 +23,7 @@ import {
 import { DriveImage } from '@/components/common/DriveImage';
 import { UnifiedNotificationBell } from '@/components/common/UnifiedNotificationBell';
 import { MyProfileModal } from '@/components/profile/MyProfileModal';
+import { SecuritySettingsModal } from '@/components/profile/SecuritySettingsModal';
 import { SystemUpdateModal, sanitizeImageUrl } from '@/components/layout/SystemUpdateModal';
 import type { MyAppLaunchCard } from '@/types/domain.types';
 
@@ -359,6 +360,7 @@ export default function MainAppPage() {
   const [focusedIndex, setFocusedIndex] = useState(0);
   const [launchingId, setLaunchingId] = useState<string | null>(null);
   const [myProfileOpen, setMyProfileOpen] = useState(false);
+  const [securitySettingsOpen, setSecuritySettingsOpen] = useState(false);
   const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
   const [ripple, setRipple] = useState<RippleState | null>(null);
   const [now, setNow] = useState(() => new Date());
@@ -515,6 +517,7 @@ export default function MainAppPage() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
         myProfileOpen ||
+        securitySettingsOpen ||
         showUpdateModal ||
         avatarMenuOpen ||
         useConfirmStore.getState().current ||
@@ -561,7 +564,7 @@ export default function MainAppPage() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [tiles, focusedIndex, launchingId, myProfileOpen, showUpdateModal, avatarMenuOpen]);
+  }, [tiles, focusedIndex, launchingId, myProfileOpen, securitySettingsOpen, showUpdateModal, avatarMenuOpen]);
 
   const handleLogout = async () => {
     setAvatarMenuOpen(false);
@@ -749,6 +752,19 @@ export default function MainAppPage() {
                   >
                     <i className="fa-solid fa-id-card w-4 text-center text-[#00744B] dark:text-emerald-400" />
                     <span>โปรไฟล์ของฉัน</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setAvatarMenuOpen(false);
+                      setSecuritySettingsOpen(true);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl text-left text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 hover:text-[#00744B] dark:hover:text-emerald-300 flex items-center gap-2.5 transition"
+                  >
+                    <i className="fa-solid fa-shield-halved w-4 text-center text-[#00744B] dark:text-emerald-400" />
+                    <span>ตั้งค่าความปลอดภัย</span>
                   </button>
 
                   <button
@@ -1116,6 +1132,10 @@ export default function MainAppPage() {
 
       {/* Modals preserved outside AdminShell */}
       <MyProfileModal open={myProfileOpen} onClose={() => setMyProfileOpen(false)} />
+      <SecuritySettingsModal
+        open={securitySettingsOpen}
+        onClose={() => setSecuritySettingsOpen(false)}
+      />
       <SystemUpdateModal
         open={showUpdateModal}
         onClose={dismissModal}

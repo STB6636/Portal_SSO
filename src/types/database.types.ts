@@ -440,3 +440,35 @@ export interface AuditLogRow {
   detail: Record<string, unknown> | null;
   created_at: string;
 }
+
+export interface UserLegalConsentRow {
+  id: string;
+  user_id: string;
+  personnel_id: string | null;
+  consent_version: string;
+  accepted_via_app: string;
+  ip_address: string | null;
+  user_agent: string | null;
+  accepted_at: string;
+}
+
+export interface UserSecurityPreferencesRow {
+  user_id: string;
+  two_fa_email_enabled: boolean;
+  two_fa_totp_enabled: boolean;
+  biometric_enabled: boolean;
+  email_otp_verified_at: string | null;
+  updated_at: string | null;
+}
+
+export interface UserWebAuthnCredentialRow {
+  id: string;
+  user_id: string;
+  credential_id: string;
+  public_key_spki: string;
+  device_name: string;
+  transports: string[];
+  sign_count: number;
+  created_at: string;
+  last_used_at: string | null;
+}
