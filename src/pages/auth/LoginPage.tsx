@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { authService } from '@/services/authService';
 import { securityService } from '@/services/securityService';
 import { useAuthStore } from '@/stores/useAuthStore';
@@ -13,6 +13,8 @@ import type { AuthUserProfile } from '@/types/domain.types';
 
 type TwoFaMethod = 'totp' | 'email' | 'biometric';
 
+const FORCE_RELOGIN_REASON_STORAGE_KEY = 'portal_sso_force_relogin_reason';
+
 function maskEmail(email: string | null | undefined): string {
   const raw = (email || '').trim();
   const atIdx = raw.indexOf('@');
@@ -25,6 +27,37 @@ function maskEmail(email: string | null | undefined): string {
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [recoveredSecurityUpdated, setRecoveredSecurityUpdated] = useState<boolean>(() => {
+    try {
+      return window.sessionStorage.getItem(FORCE_RELOGIN_REASON_STORAGE_KEY) === 'security_updated';
+    } catch {
+      return false;
+    }
+  });
+  const isSecurityUpdated =
+    searchParams.get('reason') === 'security_updated' || recoveredSecurityUpdated;
+
+  useEffect(() => {
+    let hadFlag = false;
+    try {
+      hadFlag =
+        window.sessionStorage.getItem(FORCE_RELOGIN_REASON_STORAGE_KEY) === 'security_updated';
+      if (hadFlag) {
+        window.sessionStorage.removeItem(FORCE_RELOGIN_REASON_STORAGE_KEY);
+      }
+    } catch {
+      // ignore restricted storage
+    }
+    if (hadFlag) {
+      setRecoveredSecurityUpdated(true);
+      if (searchParams.get('reason') !== 'security_updated') {
+        const nextParams = new URLSearchParams(searchParams);
+        nextParams.set('reason', 'security_updated');
+        setSearchParams(nextParams, { replace: true });
+      }
+    }
+  }, [searchParams, setSearchParams]);
   const initialized = useAuthStore((s) => s.initialized);
   const systemHasUsers = useAuthStore((s) => s.systemHasUsers);
   const user = useAuthStore((s) => s.user);
@@ -409,6 +442,24 @@ export default function LoginPage() {
           </div>
         ) : (
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          {isSecurityUpdated && (
+            <div
+              data-testid="login-security-updated-banner"
+              role="status"
+              className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-xs text-emerald-950 dark:text-emerald-100 flex items-start gap-2.5"
+            >
+              <i className="fa-solid fa-shield-halved text-[#00744B] dark:text-emerald-400 text-base mt-0.5 shrink-0" />
+              <div className="space-y-0.5">
+                <p className="font-extrabold text-[#005C3B] dark:text-emerald-300">
+                  ปรับปรุงการตั้งค่าความปลอดภัยเรียบร้อยแล้ว
+                </p>
+                <p className="text-emerald-900/90 dark:text-emerald-200/90 leading-relaxed">
+                  เพื่อความปลอดภัยของบัญชี ระบบได้ออกจากระบบทุกอุปกรณ์แล้ว กรุณาเข้าสู่ระบบใหม่อีกครั้งเพื่อยืนยันตัวตน
+                </p>
+              </div>
+            </div>
+          )}
+
           {!isSupabaseConfigured && (
             <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200">
               <i className="fa-solid fa-triangle-exclamation mr-1.5" />

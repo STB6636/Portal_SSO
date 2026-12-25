@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useInRouterContext, useNavigate, type NavigateFunction } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ResponsiveModal } from '@/components/common/ResponsiveModal';
 import { DriveImage } from '@/components/common/DriveImage';
@@ -16,6 +16,7 @@ import { useUiStore } from '@/stores/useUiStore';
 import { authService } from '@/services/authService';
 import { personnelService } from '@/services/personnelService';
 import { securityService } from '@/services/securityService';
+import { supabase } from '@/lib/supabaseClient';
 import {
   DriveNotConfiguredError,
   buildPersonnelSubFolderName,
@@ -30,6 +31,8 @@ import { QUERY_KEYS } from '@/lib/queryClient';
 import type { PersonnelTimelinesBundle } from '@/types/domain.types';
 
 type MyProfileTabId = 'info' | 'kp7' | 'signature' | 'password';
+
+const FORCE_RELOGIN_REASON_STORAGE_KEY = 'portal_sso_force_relogin_reason';
 
 const EMPTY_TIMELINES: PersonnelTimelinesBundle = {
   nameHistory: [],
@@ -51,12 +54,44 @@ export function MyProfileContent({
   onRequestClose?: () => void;
   inModal?: boolean;
 }) {
+  const inRouter = useInRouterContext();
+  if (inRouter) {
+    return <MyProfileContentWithRouter onRequestClose={onRequestClose} inModal={inModal} />;
+  }
+  return <MyProfileContentBody onRequestClose={onRequestClose} inModal={inModal} />;
+}
+
+function MyProfileContentWithRouter({
+  onRequestClose,
+  inModal,
+}: {
+  onRequestClose?: () => void;
+  inModal?: boolean;
+}) {
+  const navigate = useNavigate();
+  return (
+    <MyProfileContentBody
+      onRequestClose={onRequestClose}
+      inModal={inModal}
+      navigate={navigate}
+    />
+  );
+}
+
+function MyProfileContentBody({
+  onRequestClose,
+  inModal = false,
+  navigate,
+}: {
+  onRequestClose?: () => void;
+  inModal?: boolean;
+  navigate?: NavigateFunction;
+}) {
   const user = useAuthStore((s) => s.user);
   const setUser = useAuthStore((s) => s.setUser);
   const { settings } = useSettings();
   const { isSuperAdmin, isAdminOrAbove } = useScopedPermissions();
   const showToast = useUiStore((s) => s.showToast);
-  const navigate = useNavigate();
   const qc = useQueryClient();
 
   const [activeTab, setActiveTab] = useState<MyProfileTabId>('info');
@@ -130,7 +165,7 @@ export function MyProfileContent({
       if (err instanceof DriveNotConfiguredError) {
         await showDriveNotConfiguredAlert(err.missingLabel, isSuperAdmin, () => {
           onRequestClose?.();
-          navigate('/settings/system?tab=gdrive');
+          navigate?.('/settings/system?tab=gdrive');
         });
       } else {
         showToast(err instanceof Error ? err.message : 'อัปโหลดรูปโปรไฟล์ไม่สำเร็จ', 'error');
@@ -185,13 +220,30 @@ export function MyProfileContent({
     try {
       const res = await securityService.updatePersonalEmail(trimmed);
       setPersonalEmail(res.email);
-      if (user) {
-        setUser({ ...user, email: res.email });
+      try {
+        window.sessionStorage.setItem(FORCE_RELOGIN_REASON_STORAGE_KEY, 'security_updated');
+      } catch {
+        // ignore restricted storage
       }
-      if (personnelId) {
-        void qc.invalidateQueries({ queryKey: QUERY_KEYS.personnelById(personnelId) });
+      showToast(
+        'บันทึกอีเมลส่วนตัวเรียบร้อยแล้ว — กำลังนำท่านไปหน้าเข้าสู่ระบบใหม่เพื่อความปลอดภัย',
+        'info'
+      );
+      try {
+        const signOutRes = await supabase.auth.signOut({ scope: 'global' });
+        if (signOutRes?.error) {
+          await supabase.auth.signOut().catch(() => {});
+        }
+      } catch {
+        try {
+          await supabase.auth.signOut();
+        } catch {
+          // ignore
+        }
       }
-      showToast('บันทึกอีเมลส่วนตัวเรียบร้อยแล้ว', 'success');
+      useAuthStore.getState().clearAuth();
+      onRequestClose?.();
+      navigate?.('/login?reason=security_updated', { replace: true });
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'บันทึกอีเมลส่วนตัวไม่สำเร็จ', 'error');
     } finally {
@@ -467,6 +519,13 @@ export function MyProfileContent({
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   <i className="fa-solid fa-circle-info mr-1 text-emerald-600 dark:text-emerald-400" />
                   แก้ไขเฉพาะอีเมลส่วนตัวในทะเบียนบุคลากร (<code>public.personnel.email</code>) สำหรับรับรหัส OTP 2FA ไม่กระทบชื่อผู้ใช้เข้าสู่ระบบ
+                </p>
+                <p
+                  data-testid="profile-email-relogin-hint"
+                  className="text-[11px] text-amber-700 dark:text-amber-300 font-medium"
+                >
+                  <i className="fa-solid fa-shield-halved mr-1" />
+                  เพื่อความปลอดภัย เมื่อเปลี่ยนอีเมลรับ OTP ระบบจะออกจากระบบทุกอุปกรณ์และให้ท่านเข้าสู่ระบบใหม่อีกครั้ง
                 </p>
               </form>
             </div>

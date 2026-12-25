@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useInRouterContext, useNavigate, type NavigateFunction } from 'react-router-dom';
 import { ResponsiveModal } from '@/components/common/ResponsiveModal';
 import { LegalConsentModal } from '@/components/auth/LegalConsentModal';
 import { securityService, type TotpEnrollResult, type TotpFactorInfo } from '@/services/securityService';
+import { supabase } from '@/lib/supabaseClient';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { formatThaiDateTime } from '@/lib/thaiDate';
-import { queryClient, QUERY_KEYS } from '@/lib/queryClient';
 import { LEGAL_CONSENT_VERSION, LEGAL_DOCUMENT_CODE } from '@/constants/legalAgreementContent';
 import type {
   LegalConsentStatus,
@@ -14,6 +15,7 @@ import type {
 } from '@/types/domain.types';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const FORCE_RELOGIN_REASON_STORAGE_KEY = 'portal_sso_force_relogin_reason';
 
 function formatShortHash(hash: string): string {
   const clean = hash.trim();
@@ -27,11 +29,26 @@ export interface SecuritySettingsModalProps {
 }
 
 export function SecuritySettingsModal({ open, onClose }: SecuritySettingsModalProps) {
+  const inRouter = useInRouterContext();
   if (!open) return null;
+  if (inRouter) {
+    return <SecuritySettingsModalBodyWithRouter onClose={onClose} />;
+  }
   return <SecuritySettingsModalBody onClose={onClose} />;
 }
 
-function SecuritySettingsModalBody({ onClose }: { onClose: () => void }) {
+function SecuritySettingsModalBodyWithRouter({ onClose }: { onClose: () => void }) {
+  const navigate = useNavigate();
+  return <SecuritySettingsModalBody onClose={onClose} navigate={navigate} />;
+}
+
+function SecuritySettingsModalBody({
+  onClose,
+  navigate,
+}: {
+  onClose: () => void;
+  navigate?: NavigateFunction;
+}) {
   const user = useAuthStore((s) => s.user);
   const setUser = useAuthStore((s) => s.setUser);
   const showToast = useUiStore((s) => s.showToast);
@@ -133,6 +150,35 @@ function SecuritySettingsModalBody({ onClose }: { onClose: () => void }) {
   const consentSignerPosition =
     consentInfo?.consent_signer_position ?? status?.consent_signer_position ?? null;
 
+  const triggerForceRelogin = useCallback(
+    async (reasonLabel: string) => {
+      try {
+        window.sessionStorage.setItem(FORCE_RELOGIN_REASON_STORAGE_KEY, 'security_updated');
+      } catch {
+        // ignore restricted storage
+      }
+      showToast(`${reasonLabel} — กำลังนำท่านไปหน้าเข้าสู่ระบบใหม่เพื่อความปลอดภัย`, 'info');
+      try {
+        const res = await supabase.auth.signOut({ scope: 'global' });
+        if (res?.error) {
+          await supabase.auth.signOut().catch(() => {});
+        }
+      } catch {
+        try {
+          await supabase.auth.signOut();
+        } catch {
+          // ignore
+        }
+      }
+      useAuthStore.getState().clearAuth();
+      onClose();
+      if (navigate) {
+        navigate('/login?reason=security_updated', { replace: true });
+      }
+    },
+    [showToast, onClose, navigate]
+  );
+
   const handleSaveEmail = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = emailInput.trim();
@@ -147,13 +193,8 @@ function SecuritySettingsModalBody({ onClose }: { onClose: () => void }) {
       setEmailInput(res.email);
       if (user) {
         setUser({ ...user, email: res.email });
-        if (user.personnel_id) {
-          void queryClient.invalidateQueries({
-            queryKey: QUERY_KEYS.personnelById(user.personnel_id),
-          });
-        }
       }
-      showToast('บันทึกอีเมลส่วนตัวเรียบร้อยแล้ว', 'success');
+      await triggerForceRelogin('บันทึกอีเมลส่วนตัวเรียบร้อยแล้ว');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'บันทึกอีเมลส่วนตัวไม่สำเร็จ', 'error');
     } finally {
@@ -170,11 +211,10 @@ function SecuritySettingsModalBody({ onClose }: { onClose: () => void }) {
         two_fa_email_enabled: nextVal,
       });
       setStatus((prev) => (prev ? { ...prev, preferences: res.preferences } : prev));
-      showToast(
+      await triggerForceRelogin(
         nextVal
           ? 'เปิดใช้งานการยืนยันตัวตน 2 ขั้นตอนผ่านอีเมลแล้ว'
-          : 'ปิดใช้งานการยืนยันตัวตน 2 ขั้นตอนผ่านอีเมลแล้ว',
-        'success'
+          : 'ปิดใช้งานการยืนยันตัวตน 2 ขั้นตอนผ่านอีเมลแล้ว'
       );
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'อัปเดตสถานะ Email OTP ไม่สำเร็จ', 'error');
@@ -213,7 +253,7 @@ function SecuritySettingsModalBody({ onClose }: { onClose: () => void }) {
       setTotpFactors(updatedFactors);
       setTotpEnrollData(null);
       setTotpCode('');
-      showToast('เปิดใช้งาน Google Authenticator เรียบร้อยแล้ว', 'success');
+      await triggerForceRelogin('เปิดใช้งาน Google Authenticator เรียบร้อยแล้ว');
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : 'รหัสยืนยัน 6 หลักไม่ถูกต้อง กรุณาลองใหม่',
@@ -237,7 +277,7 @@ function SecuritySettingsModalBody({ onClose }: { onClose: () => void }) {
       setStatus((prev) => (prev ? { ...prev, preferences: prefRes.preferences } : prev));
       setTotpFactors([]);
       setTotpEnrollData(null);
-      showToast('ปิดใช้งาน Google Authenticator เรียบร้อยแล้ว', 'info');
+      await triggerForceRelogin('ปิดใช้งาน Google Authenticator เรียบร้อยแล้ว');
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : 'ไม่สามารถปิดใช้งาน Google Authenticator ได้',
@@ -259,7 +299,7 @@ function SecuritySettingsModalBody({ onClose }: { onClose: () => void }) {
         prev ? { ...prev, credentials: [...prev.credentials, res.credential] } : prev
       );
       setDeviceName('');
-      showToast(`ลงทะเบียนอุปกรณ์ "${res.credential.device_name}" เรียบร้อยแล้ว`, 'success');
+      await triggerForceRelogin(`ลงทะเบียนอุปกรณ์ "${res.credential.device_name}" เรียบร้อยแล้ว`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'ลงทะเบียนอุปกรณ์ไบโอเมทริกไม่สำเร็จ', 'error');
     } finally {
@@ -284,7 +324,7 @@ function SecuritySettingsModalBody({ onClose }: { onClose: () => void }) {
               : prev.preferences,
         };
       });
-      showToast('ลบอุปกรณ์ไบโอเมทริกเรียบร้อยแล้ว', 'info');
+      await triggerForceRelogin('ลบอุปกรณ์ไบโอเมทริกเรียบร้อยแล้ว');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'ลบอุปกรณ์ไม่สำเร็จ', 'error');
     } finally {
@@ -301,11 +341,10 @@ function SecuritySettingsModalBody({ onClose }: { onClose: () => void }) {
         biometric_enabled: nextVal,
       });
       setStatus((prev) => (prev ? { ...prev, preferences: res.preferences } : prev));
-      showToast(
+      await triggerForceRelogin(
         nextVal
           ? 'เปิดใช้งานการยืนยันตัวตนด้วยไบโอเมทริกแล้ว'
-          : 'ปิดใช้งานการยืนยันตัวตนด้วยไบโอเมทริกแล้ว',
-        'success'
+          : 'ปิดใช้งานการยืนยันตัวตนด้วยไบโอเมทริกแล้ว'
       );
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'อัปเดตสถานะไบโอเมทริกไม่สำเร็จ', 'error');
@@ -376,6 +415,17 @@ function SecuritySettingsModalBody({ onClose }: { onClose: () => void }) {
           </div>
         ) : (
           <div className="space-y-4">
+            {/* Security Policy Notice Banner */}
+            <div
+              data-testid="security-force-relogin-notice"
+              className="rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/30 px-4 py-3 flex items-start gap-3 text-xs text-amber-950 dark:text-amber-200"
+            >
+              <i className="fa-solid fa-shield-halved text-amber-600 dark:text-amber-400 text-base mt-0.5 shrink-0" />
+              <p className="leading-relaxed font-medium">
+                เพื่อความปลอดภัยของบัญชี ทุกครั้งที่มีการเปลี่ยนแปลงการตั้งค่าความปลอดภัย ระบบจะออกจากระบบทุกอุปกรณ์และบังคับให้ท่านเข้าสู่ระบบใหม่อีกครั้งโดยอัตโนมัติ
+              </p>
+            </div>
+
             {/* Section 1: Personal Email */}
             <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 p-4 space-y-3">
               <div className="flex items-start gap-3">

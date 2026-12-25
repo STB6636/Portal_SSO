@@ -3,10 +3,11 @@
  */
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LegalConsentModal } from '@/components/auth/LegalConsentModal';
+import { RouteGuard } from '@/components/auth/RouteGuard';
 import { SecuritySettingsModal } from '@/components/profile/SecuritySettingsModal';
 import { MyProfileContent } from '@/components/profile/MyProfileModal';
 import LoginPage from '@/pages/auth/LoginPage';
@@ -73,6 +74,7 @@ describe('LegalConsentModal — Scroll-to-Bottom Mandatory Gate', () => {
       root.unmount();
     });
     container.remove();
+    window.sessionStorage.clear();
     vi.restoreAllMocks();
   });
 
@@ -392,6 +394,16 @@ describe('LegalConsentModal — Scroll-to-Bottom Mandatory Gate', () => {
   });
 });
 
+function LoginLandingProbe() {
+  const location = useLocation();
+  return (
+    <div data-testid="login-landed">
+      {location.pathname}
+      {location.search}
+    </div>
+  );
+}
+
 describe('SecuritySettingsModal — Personal Email, Email OTP, TOTP, Biometric & Error Recovery', () => {
   let container: HTMLDivElement;
   let root: Root;
@@ -416,10 +428,22 @@ describe('SecuritySettingsModal — Personal Email, Email OTP, TOTP, Biometric &
       root.unmount();
     });
     container.remove();
+    window.sessionStorage.clear();
     vi.restoreAllMocks();
   });
 
-  it('renders all security sections, disables Email OTP toggle when email is empty, and saves personal email via updatePersonalEmail', async () => {
+  function renderSecurityModalInRouter(onClose: () => void) {
+    return (
+      <MemoryRouter initialEntries={['/main-app']}>
+        <Routes>
+          <Route path="/main-app" element={<SecuritySettingsModal open onClose={onClose} />} />
+          <Route path="/login" element={<LoginLandingProbe />} />
+        </Routes>
+      </MemoryRouter>
+    );
+  }
+
+  it('renders security notice & sections, displays legal consent evidence, and forces global re-login after saving personal email', async () => {
     vi.spyOn(securityService, 'getSecurityStatus').mockResolvedValue(BASE_SECURITY_STATUS);
     vi.spyOn(securityService, 'listTotpFactors').mockResolvedValue([]);
     vi.spyOn(securityService, 'isBiometricSupported').mockResolvedValue(true);
@@ -436,19 +460,18 @@ describe('SecuritySettingsModal — Personal Email, Email OTP, TOTP, Biometric &
     const updateEmailSpy = vi
       .spyOn(securityService, 'updatePersonalEmail')
       .mockResolvedValue({ ok: true, email: 'staff@bma.go.th' });
-    const updatePrefsSpy = vi
-      .spyOn(securityService, 'updateSecurityPreferences')
-      .mockResolvedValue({
-        ok: true,
-        preferences: {
-          ...BASE_SECURITY_STATUS.preferences,
-          two_fa_email_enabled: true,
-        },
-      });
+    const signOutSpy = vi.spyOn(supabase.auth, 'signOut').mockResolvedValue({ error: null });
+    const onClose = vi.fn();
 
     await act(async () => {
-      root.render(<SecuritySettingsModal open onClose={vi.fn()} />);
+      root.render(renderSecurityModalInRouter(onClose));
     });
+
+    const noticeBanner = container.querySelector('[data-testid="security-force-relogin-notice"]');
+    expect(noticeBanner).toBeTruthy();
+    expect(noticeBanner?.textContent).toContain(
+      'ระบบจะออกจากระบบทุกอุปกรณ์และบังคับให้ท่านเข้าสู่ระบบใหม่อีกครั้งโดยอัตโนมัติ'
+    );
 
     const emailInput = container.querySelector(
       '[data-testid="security-email-input"]'
@@ -473,25 +496,6 @@ describe('SecuritySettingsModal — Personal Email, Email OTP, TOTP, Biometric &
     // Email OTP & Biometric toggles are disabled when no email / no registered device
     expect(emailOtpToggle.disabled).toBe(true);
     expect(biometricToggle.disabled).toBe(true);
-
-    // Fill personal email and submit
-    await act(async () => {
-      setInputValue(emailInput, 'staff@bma.go.th');
-    });
-    await act(async () => {
-      saveEmailBtn.click();
-    });
-
-    expect(updateEmailSpy).toHaveBeenCalledTimes(1);
-    expect(updateEmailSpy).toHaveBeenCalledWith('staff@bma.go.th');
-
-    // After saving email, Email OTP toggle is now enabled and can be toggled
-    expect(emailOtpToggle.disabled).toBe(false);
-    await act(async () => {
-      emailOtpToggle.click();
-    });
-
-    expect(updatePrefsSpy).toHaveBeenCalledWith({ two_fa_email_enabled: true });
 
     // Verify Section 5 displays consent evidence and opens Read-Only modal with evidence
     const legalSection = container.querySelector('[data-testid="security-legal-section"]');
@@ -529,16 +533,78 @@ describe('SecuritySettingsModal — Personal Email, Email OTP, TOTP, Biometric &
       copySectionHashBtn.click();
     });
     expect(writeTextMock).toHaveBeenCalledWith('b'.repeat(64));
+
+    // Fill personal email and submit -> triggers global sign-out, clearAuth, close & redirect
+    await act(async () => {
+      setInputValue(emailInput, 'staff@bma.go.th');
+    });
+    await act(async () => {
+      saveEmailBtn.click();
+    });
+
+    expect(updateEmailSpy).toHaveBeenCalledTimes(1);
+    expect(updateEmailSpy).toHaveBeenCalledWith('staff@bma.go.th');
+    expect(signOutSpy).toHaveBeenCalledWith({ scope: 'global' });
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[data-testid="login-landed"]')?.textContent).toBe(
+      '/login?reason=security_updated'
+    );
   });
 
-  it('supports TOTP enrollment, verification, and disabling, plus WebAuthn registration and removal', async () => {
-    vi.spyOn(securityService, 'getSecurityStatus').mockResolvedValue(BASE_SECURITY_STATUS);
-    const listFactorsSpy = vi
-      .spyOn(securityService, 'listTotpFactors')
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([
-        { id: 'factor-1', factor_type: 'totp', status: 'verified', friendly_name: 'Google Authenticator' },
-      ]);
+  it('forces global re-login when toggling Email OTP and falls back to local signOut if global fails', async () => {
+    vi.spyOn(securityService, 'getSecurityStatus').mockResolvedValue({
+      ...BASE_SECURITY_STATUS,
+      email: 'staff@bma.go.th',
+    });
+    vi.spyOn(securityService, 'listTotpFactors').mockResolvedValue([]);
+    vi.spyOn(securityService, 'isBiometricSupported').mockResolvedValue(false);
+    vi.spyOn(securityService, 'getConsentStatus').mockResolvedValue({
+      latest_version: '2026.2',
+      has_accepted: true,
+      accepted_at: null,
+      accepted_via_app: null,
+    });
+    const updatePrefsSpy = vi
+      .spyOn(securityService, 'updateSecurityPreferences')
+      .mockResolvedValue({
+        ok: true,
+        preferences: {
+          ...BASE_SECURITY_STATUS.preferences,
+          two_fa_email_enabled: true,
+        },
+      });
+    const signOutSpy = vi
+      .spyOn(supabase.auth, 'signOut')
+      .mockRejectedValueOnce(new Error('Global signOut network error'))
+      .mockResolvedValueOnce({ error: null });
+    const onClose = vi.fn();
+
+    await act(async () => {
+      root.render(renderSecurityModalInRouter(onClose));
+    });
+
+    const emailOtpToggle = container.querySelector(
+      '[data-testid="security-email-otp-toggle"]'
+    ) as HTMLButtonElement;
+    expect(emailOtpToggle.disabled).toBe(false);
+
+    await act(async () => {
+      emailOtpToggle.click();
+    });
+
+    expect(updatePrefsSpy).toHaveBeenCalledWith({ two_fa_email_enabled: true });
+    expect(signOutSpy).toHaveBeenNthCalledWith(1, { scope: 'global' });
+    expect(signOutSpy).toHaveBeenNthCalledWith(2);
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[data-testid="login-landed"]')?.textContent).toBe(
+      '/login?reason=security_updated'
+    );
+  });
+
+  it('does NOT force re-login on TOTP QR start, but forces global re-login on TOTP verify, TOTP disable, Biometric register, toggle, and remove', async () => {
+    const signOutSpy = vi.spyOn(supabase.auth, 'signOut').mockResolvedValue({ error: null });
     vi.spyOn(securityService, 'isBiometricSupported').mockResolvedValue(true);
     vi.spyOn(securityService, 'getConsentStatus').mockResolvedValue({
       latest_version: '2026.1',
@@ -583,11 +649,19 @@ describe('SecuritySettingsModal — Personal Email, Email OTP, TOTP, Biometric &
       .spyOn(securityService, 'removeBiometricDevice')
       .mockResolvedValue({ ok: true, remaining_count: 0 });
 
+    // 1) Start TOTP enrollment (MUST NOT sign out) -> then Verify TOTP (MUST force re-login)
+    vi.spyOn(securityService, 'getSecurityStatus').mockResolvedValue(BASE_SECURITY_STATUS);
+    vi.spyOn(securityService, 'listTotpFactors')
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { id: 'factor-1', factor_type: 'totp', status: 'verified', friendly_name: 'Google Authenticator' },
+      ]);
+    const onClose1 = vi.fn();
+
     await act(async () => {
-      root.render(<SecuritySettingsModal open onClose={vi.fn()} />);
+      root.render(renderSecurityModalInRouter(onClose1));
     });
 
-    // 1) Start TOTP enrollment
     const startTotpBtn = Array.from(container.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('ตั้งค่า Google Authenticator')
     );
@@ -597,10 +671,11 @@ describe('SecuritySettingsModal — Personal Email, Email OTP, TOTP, Biometric &
     });
     expect(enrollSpy).toHaveBeenCalledTimes(1);
     expect(container.textContent).toContain('JBSWY3DPEHPK3PXP');
+    expect(signOutSpy).not.toHaveBeenCalled();
+    expect(onClose1).not.toHaveBeenCalled();
+    expect(useAuthStore.getState().user).not.toBeNull();
 
-    // Verify 6-digit TOTP code
     const totpInput = container.querySelector('input[placeholder="กรอกรหัส 6 หลัก"]') as HTMLInputElement;
-    expect(totpInput).toBeTruthy();
     await act(async () => {
       setInputValue(totpInput, '123456');
     });
@@ -612,9 +687,35 @@ describe('SecuritySettingsModal — Personal Email, Email OTP, TOTP, Biometric &
     });
     expect(verifyTotpSpy).toHaveBeenCalledWith('factor-1', '123456');
     expect(updatePrefsSpy).toHaveBeenCalledWith({ two_fa_totp_enabled: true });
-    expect(listFactorsSpy).toHaveBeenCalledTimes(2);
+    expect(signOutSpy).toHaveBeenLastCalledWith({ scope: 'global' });
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(onClose1).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[data-testid="login-landed"]')?.textContent).toBe(
+      '/login?reason=security_updated'
+    );
 
-    // Disable TOTP
+    // 2) Disable TOTP -> MUST force re-login
+    useAuthStore.setState({ user: { ...MOCK_USER } });
+    vi.spyOn(securityService, 'getSecurityStatus').mockResolvedValue({
+      ...BASE_SECURITY_STATUS,
+      preferences: { ...BASE_SECURITY_STATUS.preferences, two_fa_totp_enabled: true },
+    });
+    vi.spyOn(securityService, 'listTotpFactors').mockResolvedValue([
+      { id: 'factor-1', factor_type: 'totp', status: 'verified', friendly_name: 'Google Authenticator' },
+    ]);
+    const onClose2 = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <MemoryRouter key="disable-totp" initialEntries={['/main-app']}>
+          <Routes>
+            <Route path="/main-app" element={<SecuritySettingsModal open onClose={onClose2} />} />
+            <Route path="/login" element={<LoginLandingProbe />} />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+
     const disableTotpBtn = Array.from(container.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('ปิดใช้งาน Google Authenticator')
     );
@@ -624,8 +725,30 @@ describe('SecuritySettingsModal — Personal Email, Email OTP, TOTP, Biometric &
     });
     expect(unenrollSpy).toHaveBeenCalledWith('factor-1');
     expect(updatePrefsSpy).toHaveBeenCalledWith({ two_fa_totp_enabled: false });
+    expect(signOutSpy).toHaveBeenLastCalledWith({ scope: 'global' });
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(onClose2).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[data-testid="login-landed"]')?.textContent).toBe(
+      '/login?reason=security_updated'
+    );
 
-    // 2) Register biometric device, enable toggle, then remove device
+    // 3) Register biometric device -> MUST force re-login
+    useAuthStore.setState({ user: { ...MOCK_USER } });
+    vi.spyOn(securityService, 'getSecurityStatus').mockResolvedValue(BASE_SECURITY_STATUS);
+    vi.spyOn(securityService, 'listTotpFactors').mockResolvedValue([]);
+    const onClose3 = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <MemoryRouter key="reg-bio" initialEntries={['/main-app']}>
+          <Routes>
+            <Route path="/main-app" element={<SecuritySettingsModal open onClose={onClose3} />} />
+            <Route path="/login" element={<LoginLandingProbe />} />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+
     const deviceInput = container.querySelector(
       'input[placeholder*="iPhone ของฉัน"]'
     ) as HTMLInputElement;
@@ -639,7 +762,40 @@ describe('SecuritySettingsModal — Personal Email, Email OTP, TOTP, Biometric &
       registerBtn!.click();
     });
     expect(regBioSpy).toHaveBeenCalledWith('iPhone ของฉัน');
-    expect(container.textContent).toContain('iPhone ของฉัน');
+    expect(signOutSpy).toHaveBeenLastCalledWith({ scope: 'global' });
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(onClose3).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[data-testid="login-landed"]')?.textContent).toBe(
+      '/login?reason=security_updated'
+    );
+
+    // 4) Toggle biometric -> MUST force re-login
+    const statusWithBio: SecurityStatusResponse = {
+      ...BASE_SECURITY_STATUS,
+      credentials: [
+        {
+          id: 'cred-row-1',
+          credential_id: 'cred-abc',
+          device_name: 'iPhone ของฉัน',
+          created_at: '2026-05-01T10:00:00.000Z',
+          last_used_at: null,
+        },
+      ],
+    };
+    useAuthStore.setState({ user: { ...MOCK_USER } });
+    vi.spyOn(securityService, 'getSecurityStatus').mockResolvedValue(statusWithBio);
+    const onClose4 = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <MemoryRouter key="toggle-bio" initialEntries={['/main-app']}>
+          <Routes>
+            <Route path="/main-app" element={<SecuritySettingsModal open onClose={onClose4} />} />
+            <Route path="/login" element={<LoginLandingProbe />} />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
 
     const biometricToggle = container.querySelector(
       '[data-testid="security-biometric-toggle"]'
@@ -649,6 +805,28 @@ describe('SecuritySettingsModal — Personal Email, Email OTP, TOTP, Biometric &
       biometricToggle.click();
     });
     expect(updatePrefsSpy).toHaveBeenCalledWith({ biometric_enabled: true });
+    expect(signOutSpy).toHaveBeenLastCalledWith({ scope: 'global' });
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(onClose4).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[data-testid="login-landed"]')?.textContent).toBe(
+      '/login?reason=security_updated'
+    );
+
+    // 5) Remove biometric device -> MUST force re-login
+    useAuthStore.setState({ user: { ...MOCK_USER } });
+    vi.spyOn(securityService, 'getSecurityStatus').mockResolvedValue(statusWithBio);
+    const onClose5 = vi.fn();
+
+    await act(async () => {
+      root.render(
+        <MemoryRouter key="remove-bio" initialEntries={['/main-app']}>
+          <Routes>
+            <Route path="/main-app" element={<SecuritySettingsModal open onClose={onClose5} />} />
+            <Route path="/login" element={<LoginLandingProbe />} />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
 
     const removeBtn = Array.from(container.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('ลบอุปกรณ์')
@@ -657,8 +835,12 @@ describe('SecuritySettingsModal — Personal Email, Email OTP, TOTP, Biometric &
       removeBtn!.click();
     });
     expect(removeBioSpy).toHaveBeenCalledWith('cred-row-1');
-    expect(biometricToggle.disabled).toBe(true);
-    expect(biometricToggle.getAttribute('aria-checked')).toBe('false');
+    expect(signOutSpy).toHaveBeenLastCalledWith({ scope: 'global' });
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(onClose5).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[data-testid="login-landed"]')?.textContent).toBe(
+      '/login?reason=security_updated'
+    );
   });
 
   it('shows recoverable error state with retry button when initial security status load fails', async () => {
@@ -693,6 +875,173 @@ describe('SecuritySettingsModal — Personal Email, Email OTP, TOTP, Biometric &
     expect(container.querySelector('[data-testid="security-load-error"]')).toBeNull();
     expect(container.querySelector('[data-testid="security-email-input"]')).toBeTruthy();
   });
+
+  it('keeps user signed in and modal open when a security mutation API call fails', async () => {
+    vi.spyOn(securityService, 'getSecurityStatus').mockResolvedValue({
+      ...BASE_SECURITY_STATUS,
+      email: 'staff@bma.go.th',
+    });
+    vi.spyOn(securityService, 'listTotpFactors').mockResolvedValue([]);
+    vi.spyOn(securityService, 'isBiometricSupported').mockResolvedValue(false);
+    vi.spyOn(securityService, 'getConsentStatus').mockResolvedValue({
+      latest_version: '2026.2',
+      has_accepted: true,
+      accepted_at: null,
+      accepted_via_app: null,
+    });
+    vi.spyOn(securityService, 'updatePersonalEmail').mockRejectedValue(
+      new Error('Server unavailable')
+    );
+    vi.spyOn(securityService, 'updateSecurityPreferences').mockRejectedValue(
+      new Error('Preference update failed')
+    );
+    const signOutSpy = vi.spyOn(supabase.auth, 'signOut').mockResolvedValue({ error: null });
+    const onClose = vi.fn();
+
+    await act(async () => {
+      root.render(renderSecurityModalInRouter(onClose));
+    });
+
+    const emailInput = container.querySelector(
+      '[data-testid="security-email-input"]'
+    ) as HTMLInputElement;
+    const saveEmailBtn = container.querySelector(
+      '[data-testid="security-save-email-btn"]'
+    ) as HTMLButtonElement;
+    const emailOtpToggle = container.querySelector(
+      '[data-testid="security-email-otp-toggle"]'
+    ) as HTMLButtonElement;
+
+    await act(async () => {
+      setInputValue(emailInput, 'new@bma.go.th');
+    });
+    await act(async () => {
+      saveEmailBtn.click();
+    });
+    await act(async () => {
+      emailOtpToggle.click();
+    });
+
+    expect(signOutSpy).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(useAuthStore.getState().user?.id).toBe('user-1');
+    expect(container.querySelector('[data-testid="login-landed"]')).toBeNull();
+  });
+
+  it('falls back to local signOut when global signOut returns an error object (non-throwing)', async () => {
+    vi.spyOn(securityService, 'getSecurityStatus').mockResolvedValue({
+      ...BASE_SECURITY_STATUS,
+      email: 'staff@bma.go.th',
+    });
+    vi.spyOn(securityService, 'listTotpFactors').mockResolvedValue([]);
+    vi.spyOn(securityService, 'isBiometricSupported').mockResolvedValue(false);
+    vi.spyOn(securityService, 'getConsentStatus').mockResolvedValue({
+      latest_version: '2026.2',
+      has_accepted: true,
+      accepted_at: null,
+      accepted_via_app: null,
+    });
+    vi.spyOn(securityService, 'updateSecurityPreferences').mockResolvedValue({
+      ok: true,
+      preferences: { ...BASE_SECURITY_STATUS.preferences, two_fa_email_enabled: true },
+    });
+    const signOutSpy = vi
+      .spyOn(supabase.auth, 'signOut')
+      .mockResolvedValueOnce({ error: { message: 'global revoke failed' } as never })
+      .mockResolvedValueOnce({ error: null });
+    const onClose = vi.fn();
+
+    await act(async () => {
+      root.render(renderSecurityModalInRouter(onClose));
+    });
+
+    const emailOtpToggle = container.querySelector(
+      '[data-testid="security-email-otp-toggle"]'
+    ) as HTMLButtonElement;
+    await act(async () => {
+      emailOtpToggle.click();
+    });
+
+    expect(signOutSpy).toHaveBeenNthCalledWith(1, { scope: 'global' });
+    expect(signOutSpy).toHaveBeenNthCalledWith(2);
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[data-testid="login-landed"]')?.textContent).toBe(
+      '/login?reason=security_updated'
+    );
+  });
+
+  it('preserves security-updated banner on LoginPage even when RouteGuard redirects to bare /login during signOut SIGNED_OUT race', async () => {
+    vi.spyOn(securityService, 'getSecurityStatus').mockResolvedValue({
+      ...BASE_SECURITY_STATUS,
+      email: 'staff@bma.go.th',
+    });
+    vi.spyOn(securityService, 'listTotpFactors').mockResolvedValue([]);
+    vi.spyOn(securityService, 'isBiometricSupported').mockResolvedValue(false);
+    vi.spyOn(securityService, 'getConsentStatus').mockResolvedValue({
+      latest_version: '2026.2',
+      has_accepted: true,
+      accepted_at: null,
+      accepted_via_app: null,
+    });
+    vi.spyOn(securityService, 'updateSecurityPreferences').mockResolvedValue({
+      ok: true,
+      preferences: { ...BASE_SECURITY_STATUS.preferences, two_fa_email_enabled: true },
+    });
+    // Simulate Supabase firing onAuthStateChange('SIGNED_OUT') -> clearAuth() BEFORE signOut resolves,
+    // which causes RouteGuard to immediately redirect to bare /login and unmount SecuritySettingsModal.
+    vi.spyOn(supabase.auth, 'signOut').mockImplementation(async () => {
+      useAuthStore.getState().clearAuth();
+      return { error: null };
+    });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={qc}>
+          <ThemeProvider>
+            <SettingsProvider>
+              <MemoryRouter initialEntries={['/main-app']}>
+                <Routes>
+                  <Route
+                    path="/main-app"
+                    element={
+                      <RouteGuard>
+                        <SecuritySettingsModal open onClose={vi.fn()} />
+                      </RouteGuard>
+                    }
+                  />
+                  <Route
+                    path="/login"
+                    element={
+                      <>
+                        <LoginLandingProbe />
+                        <LoginPage />
+                      </>
+                    }
+                  />
+                </Routes>
+              </MemoryRouter>
+            </SettingsProvider>
+          </ThemeProvider>
+        </QueryClientProvider>
+      );
+    });
+
+    const emailOtpToggle = container.querySelector(
+      '[data-testid="security-email-otp-toggle"]'
+    ) as HTMLButtonElement;
+    await act(async () => {
+      emailOtpToggle.click();
+    });
+
+    expect(container.querySelector('[data-testid="login-security-updated-banner"]')).toBeTruthy();
+    expect(container.querySelector('[data-testid="login-landed"]')?.textContent).toBe(
+      '/login?reason=security_updated'
+    );
+    // Session flag must be consumed so a fresh visit to plain /login does not show the banner
+    expect(window.sessionStorage.getItem('portal_sso_force_relogin_reason')).toBeNull();
+  });
 });
 
 describe('LoginPage — 2FA Verification Step & Fail-Safe', () => {
@@ -719,16 +1068,17 @@ describe('LoginPage — 2FA Verification Step & Fail-Safe', () => {
       root.unmount();
     });
     container.remove();
+    window.sessionStorage.clear();
     vi.restoreAllMocks();
   });
 
-  function renderLogin() {
+  function renderLogin(initialEntry = '/login') {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     return (
       <QueryClientProvider client={qc}>
         <ThemeProvider>
           <SettingsProvider>
-            <MemoryRouter initialEntries={['/login']}>
+            <MemoryRouter key={initialEntry} initialEntries={[initialEntry]}>
               <Routes>
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/main-app" element={<div data-testid="main-app-landed">MainApp</div>} />
@@ -739,6 +1089,23 @@ describe('LoginPage — 2FA Verification Step & Fail-Safe', () => {
       </QueryClientProvider>
     );
   }
+
+  it('renders security-updated banner when opened with ?reason=security_updated and hides it on plain /login', async () => {
+    await act(async () => {
+      root.render(renderLogin('/login'));
+    });
+    expect(container.querySelector('[data-testid="login-security-updated-banner"]')).toBeNull();
+
+    await act(async () => {
+      root.render(renderLogin('/login?reason=security_updated'));
+    });
+    const banner = container.querySelector('[data-testid="login-security-updated-banner"]');
+    expect(banner).toBeTruthy();
+    expect(banner?.textContent).toContain('ปรับปรุงการตั้งค่าความปลอดภัยเรียบร้อยแล้ว');
+    expect(banner?.textContent).toContain(
+      'เพื่อความปลอดภัยของบัญชี ระบบได้ออกจากระบบทุกอุปกรณ์แล้ว กรุณาเข้าสู่ระบบใหม่อีกครั้งเพื่อยืนยันตัวตน'
+    );
+  });
 
   it('prompts 2FA with method switching (TOTP / Email OTP / Biometric), keeps authStore user null during 2FA, and navigates on verify', async () => {
     vi.spyOn(authService, 'loginWithIdentifier').mockResolvedValue({
@@ -933,6 +1300,7 @@ describe('App LegalConsentGate & MyProfileContent Inline Email', () => {
       root.unmount();
     });
     container.remove();
+    window.sessionStorage.clear();
     vi.restoreAllMocks();
   });
 
@@ -966,7 +1334,7 @@ describe('App LegalConsentGate & MyProfileContent Inline Email', () => {
     expect(container.textContent).toContain('เวอร์ชัน 2026.3');
   });
 
-  it('allows inline personal email update in MyProfileContent via securityService.updatePersonalEmail', async () => {
+  it('allows inline personal email update in MyProfileContent and forces global re-login', async () => {
     vi.spyOn(personnelService, 'getPersonnelById').mockResolvedValue(null);
     vi.spyOn(personnelService, 'getPersonnelTimelines').mockResolvedValue({
       nameHistory: [],
@@ -983,19 +1351,29 @@ describe('App LegalConsentGate & MyProfileContent Inline Email', () => {
     const updateEmailSpy = vi
       .spyOn(securityService, 'updatePersonalEmail')
       .mockResolvedValue({ ok: true, email: 'personal@bma.go.th' });
+    const signOutSpy = vi.spyOn(supabase.auth, 'signOut').mockResolvedValue({ error: null });
+    const onRequestClose = vi.fn();
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     await act(async () => {
       root.render(
         <QueryClientProvider client={qc}>
           <SettingsProvider>
-            <MemoryRouter>
-              <MyProfileContent inModal />
+            <MemoryRouter initialEntries={['/main-app']}>
+              <Routes>
+                <Route
+                  path="/main-app"
+                  element={<MyProfileContent inModal onRequestClose={onRequestClose} />}
+                />
+                <Route path="/login" element={<LoginLandingProbe />} />
+              </Routes>
             </MemoryRouter>
           </SettingsProvider>
         </QueryClientProvider>
       );
     });
+
+    expect(container.querySelector('[data-testid="profile-email-relogin-hint"]')).toBeTruthy();
 
     const emailInput = container.querySelector('input[type="email"]') as HTMLInputElement;
     expect(emailInput).toBeTruthy();
@@ -1012,6 +1390,59 @@ describe('App LegalConsentGate & MyProfileContent Inline Email', () => {
     });
 
     expect(updateEmailSpy).toHaveBeenCalledWith('personal@bma.go.th');
-    expect(useAuthStore.getState().user?.email).toBe('personal@bma.go.th');
+    expect(signOutSpy).toHaveBeenCalledWith({ scope: 'global' });
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(onRequestClose).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[data-testid="login-landed"]')?.textContent).toBe(
+      '/login?reason=security_updated'
+    );
+  });
+
+  it('renders MyProfileContent safely outside a Router and still forces global re-login on personal email save', async () => {
+    vi.spyOn(personnelService, 'getPersonnelById').mockResolvedValue(null);
+    vi.spyOn(personnelService, 'getPersonnelTimelines').mockResolvedValue({
+      nameHistory: [],
+      positionHistory: [],
+      executiveDuties: [],
+      salaryHistory: [],
+      evaluations: [],
+      disciplinaryRecords: [],
+      serviceInterruptions: [],
+      educations: [],
+      licenses: [],
+      trainings: [],
+    });
+    const updateEmailSpy = vi
+      .spyOn(securityService, 'updatePersonalEmail')
+      .mockResolvedValue({ ok: true, email: 'norouter@bma.go.th' });
+    const signOutSpy = vi.spyOn(supabase.auth, 'signOut').mockResolvedValue({ error: null });
+    const onRequestClose = vi.fn();
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={qc}>
+          <SettingsProvider>
+            <MyProfileContent inModal onRequestClose={onRequestClose} />
+          </SettingsProvider>
+        </QueryClientProvider>
+      );
+    });
+
+    const emailInput = container.querySelector('input[type="email"]') as HTMLInputElement;
+    await act(async () => {
+      setInputValue(emailInput, 'norouter@bma.go.th');
+    });
+    const saveBtn = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('button[type="submit"]')
+    ).find((b) => b.textContent?.includes('บันทึกอีเมล'));
+    await act(async () => {
+      saveBtn!.click();
+    });
+
+    expect(updateEmailSpy).toHaveBeenCalledWith('norouter@bma.go.th');
+    expect(signOutSpy).toHaveBeenCalledWith({ scope: 'global' });
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(onRequestClose).toHaveBeenCalledTimes(1);
   });
 });
