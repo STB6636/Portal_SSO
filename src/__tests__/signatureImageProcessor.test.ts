@@ -501,4 +501,76 @@ describe('signatureImageProcessor', () => {
     const opaquePhoto = makeImageData(10, 10, Array.from({ length: 100 }, () => [240, 240, 240, 255]));
     expect(detectHasTransparency(opaquePhoto)).toBe(false);
   });
+
+  it('removes dim gray paper & photo-edge dark border on a 4:3 photo letterboxed inside a 2:1 transparent canvas', () => {
+    // Reproduces real bug: 2:1 canvas (120x60) with ~40% transparent left/right margins (alpha=0)
+    // surrounding a 4:3 dim-gray paper photo (x=24..95, RGB 125,125,125) containing thin blue ink + a dark table edge at x=24..27.
+    const W = 120;
+    const H = 60;
+    const data = new Uint8ClampedArray(W * H * 4);
+
+    const isPhoto = (x: number) => x >= 24 && x <= 95;
+    const isTableEdge = (x: number, y: number) => x >= 24 && x <= 27 && y >= 5 && y <= 54;
+    const isInk = (x: number, y: number) =>
+      x >= 46 && x <= 74 && y >= 28 && y <= 31;
+
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const idx = (y * W + x) * 4;
+        if (!isPhoto(x)) {
+          data[idx + 3] = 0; // transparent 2:1 letterbox margin
+        } else if (isTableEdge(x, y)) {
+          data[idx] = 28;
+          data[idx + 1] = 26;
+          data[idx + 2] = 24;
+          data[idx + 3] = 255;
+        } else if (isInk(x, y)) {
+          // Thin blue ballpoint ink on dim gray paper
+          data[idx] = 65;
+          data[idx + 1] = 72;
+          data[idx + 2] = 112;
+          data[idx + 3] = 255;
+        } else {
+          data[idx] = 126;
+          data[idx + 1] = 126;
+          data[idx + 2] = 125;
+          data[idx + 3] = 255;
+        }
+      }
+    }
+
+    const img = { data, width: W, height: H, colorSpace: 'srgb' } as ImageData;
+    const result = applySignatureInkEnhancement(img, {
+      ...getPresetEnhanceOptions('camscanner_auto'),
+      sourceHasTransparency: false,
+    });
+
+    let paperTotal = 0;
+    let paperCleared = 0;
+    let inkTotal = 0;
+    let inkPreserved = 0;
+    let tableTotal = 0;
+    let tableCleared = 0;
+
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        if (!isPhoto(x)) continue;
+        const a = result.data[(y * W + x) * 4 + 3];
+        if (isInk(x, y)) {
+          inkTotal++;
+          if (a >= 160) inkPreserved++;
+        } else if (isTableEdge(x, y)) {
+          tableTotal++;
+          if (a === 0) tableCleared++;
+        } else {
+          paperTotal++;
+          if (a === 0) paperCleared++;
+        }
+      }
+    }
+
+    expect(paperCleared / paperTotal).toBeGreaterThanOrEqual(0.98);
+    expect(inkPreserved / inkTotal).toBeGreaterThanOrEqual(0.9);
+    expect(tableCleared / tableTotal).toBe(1);
+  });
 });

@@ -62,6 +62,11 @@ export interface SignatureEnhanceOptions {
   isolateSignature?: boolean;
   /** Stage 3b: Remove isolated 1-2px dust/grain pixels */
   despeckle?: boolean;
+  /**
+   * Explicit transparency flag from the original source image (before 2:1 canvas letterboxing).
+   * Prevents 2:1 canvas margins (alpha = 0) from falsely disabling shadow removal & CCA isolation.
+   */
+  sourceHasTransparency?: boolean;
 }
 
 export interface AutoFitSignatureResult {
@@ -161,6 +166,43 @@ export function detectHasTransparency(imageData: ImageData): boolean {
     }
   }
   return false;
+}
+
+const imageTransparencyCache = new WeakMap<HTMLImageElement, boolean>();
+
+/**
+ * Inspects the original HTMLImageElement (drawn edge-to-edge without 2:1 letterboxing)
+ * to determine whether the source file itself contains transparency (e.g. digital PNG signature).
+ * Camera photos (JPEG / opaque PNG) always return false so the full CamScanner pipeline runs.
+ */
+export function detectImageElementTransparency(img: HTMLImageElement): boolean {
+  const cached = imageTransparencyCache.get(img);
+  if (cached !== undefined) return cached;
+
+  try {
+    const natW = img.naturalWidth || img.width || 0;
+    const natH = img.naturalHeight || img.height || 0;
+    if (natW === 0 || natH === 0 || typeof document === 'undefined') {
+      return false;
+    }
+
+    const probeW = Math.min(128, natW);
+    const probeH = Math.min(128, natH);
+    const canvas = document.createElement('canvas');
+    canvas.width = probeW;
+    canvas.height = probeH;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return false;
+
+    ctx.clearRect(0, 0, probeW, probeH);
+    ctx.drawImage(img, 0, 0, probeW, probeH);
+    const probeData = ctx.getImageData(0, 0, probeW, probeH);
+    const hasAlpha = detectHasTransparency(probeData);
+    imageTransparencyCache.set(img, hasAlpha);
+    return hasAlpha;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -505,7 +547,8 @@ export function estimateAutoBgThreshold(
 export function isolateSignatureComponents(
   data: Uint8ClampedArray,
   width: number,
-  height: number
+  height: number,
+  photoMask?: Uint8Array
 ): void {
   if (width < MIN_SPATIAL_DIM || height < MIN_SPATIAL_DIM) return;
 
@@ -563,7 +606,16 @@ export function isolateSignatureComponents(
         if (cy < minY) minY = cy;
         if (cy > maxY) maxY = cy;
 
-        if (cx <= 1 || cx >= width - 2 || cy <= 1 || cy >= height - 2) {
+        const atCanvasEdge = cx <= 1 || cx >= width - 2 || cy <= 1 || cy >= height - 2;
+        const atPhotoEdge =
+          Boolean(photoMask) &&
+          !atCanvasEdge &&
+          (photoMask![cur - 1] === 0 ||
+            photoMask![cur + 1] === 0 ||
+            photoMask![cur - width] === 0 ||
+            photoMask![cur + width] === 0);
+
+        if (atCanvasEdge || atPhotoEdge) {
           touchesBorder = true;
           borderPixels++;
         }
@@ -826,7 +878,23 @@ export function applySignatureInkEnhancement(
 ): ImageData {
   const { width, height } = imageData;
   const isSpatialEligible = width >= MIN_SPATIAL_DIM && height >= MIN_SPATIAL_DIM;
-  const alreadyTransparent = isSpatialEligible ? detectHasTransparency(imageData) : false;
+  const alreadyTransparent =
+    options.sourceHasTransparency !== undefined
+      ? options.sourceHasTransparency
+      : isSpatialEligible
+        ? detectHasTransparency(imageData)
+        : false;
+
+  // Capture drawn photo footprint before white-background removal so CCA detects photo edges inside 2:1 canvases
+  let photoMask: Uint8Array | undefined;
+  if (isSpatialEligible && options.removeWhiteBg && options.isolateSignature !== false && !alreadyTransparent) {
+    const totalPx = width * height;
+    photoMask = new Uint8Array(totalPx);
+    const origData = imageData.data;
+    for (let p = 0; p < totalPx; p++) {
+      photoMask[p] = origData[p * 4 + 3] >= 200 ? 1 : 0;
+    }
+  }
 
   const useShadowRemoval =
     isSpatialEligible &&
@@ -878,17 +946,23 @@ export function applySignatureInkEnhancement(
     }
 
     const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    // Chroma-aware effective luminance protects thin blue/colored ballpoint ink on dim/gray paper
+    // while neutral gray/white paper (chroma ~ 0) is cleanly removed.
+    const maxC = r > g ? (r > b ? r : b) : g > b ? g : b;
+    const minC = r < g ? (r < b ? r : b) : g < b ? g : b;
+    const chroma = maxC - minC;
+    const effectiveLum = useShadowRemoval ? lum - chroma * 0.45 : lum;
 
     // Soft Alpha Matte
     if (removeWhiteBg) {
-      if (lum >= effectiveBgThreshold) {
+      if (effectiveLum >= effectiveBgThreshold) {
         out[i] = 0;
         out[i + 1] = 0;
         out[i + 2] = 0;
         out[i + 3] = 0;
         continue;
-      } else if (lum > featherLow) {
-        const factor = (effectiveBgThreshold - lum) / featherSpan;
+      } else if (effectiveLum > featherLow) {
+        const factor = (effectiveBgThreshold - effectiveLum) / featherSpan;
         a = Math.round(a * factor);
         if (a <= 0) {
           out[i] = 0;
@@ -944,7 +1018,7 @@ export function applySignatureInkEnhancement(
   // Pass 1.5: CCA Signature Isolation + Despeckle (only on spatial images with white-bg removal)
   if (isSpatialEligible && removeWhiteBg) {
     if (options.isolateSignature !== false && !alreadyTransparent) {
-      isolateSignatureComponents(out, width, height);
+      isolateSignatureComponents(out, width, height, photoMask);
     }
     if (options.despeckle !== false) {
       despeckleAlpha(out, width, height);
@@ -1236,8 +1310,16 @@ export function renderProcessedSignatureCanvas(
   ctx.drawImage(img, -natW / 2, -natH / 2, natW, natH);
   ctx.restore();
 
+  const sourceHasTransparency =
+    options.sourceHasTransparency !== undefined
+      ? options.sourceHasTransparency
+      : detectImageElementTransparency(img);
+
   const rawData = ctx.getImageData(0, 0, width, height);
-  const processed = applySignatureInkEnhancement(rawData, options);
+  const processed = applySignatureInkEnhancement(rawData, {
+    ...options,
+    sourceHasTransparency,
+  });
   ctx.putImageData(processed, 0, 0);
 
   applyEraserStrokes(ctx, width, height, eraserStrokes);
