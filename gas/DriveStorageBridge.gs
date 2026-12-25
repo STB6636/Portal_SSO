@@ -1,10 +1,10 @@
 /**
  * =============================================================================
- * Google Apps Script — Drive Storage Bridge v2.8.0
+ * Google Apps Script — Drive Storage Bridge v2.9.0
  * Portal SSO (BMA Municipal Police / สำนักเทศกิจ กรุงเทพมหานคร)
  * =============================================================================
  *
- * ความสามารถหลักในเวอร์ชัน 2.8.0:
+ * ความสามารถหลักในเวอร์ชัน 2.9.0:
  *   1. Safe Multi-Tier Sharing (trySetFilePublic_): แก้ปัญหา
  *      "Exception: Access denied: DriveApp." บน Google Workspace / Shared Drive
  *      โดยรองรับลำดับชั้น: ANYONE_WITH_LINK -> Inherited Folder -> DOMAIN_WITH_LINK -> Restricted (Proxy)
@@ -17,14 +17,17 @@
  *      ส่งภาพ Base64 Data URL สำหรับ <DriveImage /> Fallback ชั้นที่ 3 และลายเซ็นบน Canvas ก.พ. ๗
  *   5. Enhanced Verify & Quota (GET ?action=verify / ?action=quota + POST ping/testFolder):
  *      รายงาน version, sharingAccess และนับไฟล์รวมโฟลเดอร์ย่อยได้สูงสุด 2 ชั้น (Depth 3)
+ *   6. 2FA Email OTP (POST action="sendOtpEmail"):
+ *      ส่งรหัส OTP 6 หลักผ่าน MailApp สำหรับยืนยันตัวตน 2FA ใน Portal SSO และ CarRequest App (ฟรี 100%)
  *
  * วิธีอัปเดต Deploy (Deploy -> Manage deployments -> Edit -> New version):
  *   - Execute as: Me
  *   - Who has access: Anyone
+ *   - หมายเหตุ: ครั้งแรกที่เพิ่ม sendOtpEmail ให้กด Run หรือ Deploy เพื่อกด Authorize สิทธิ์ MailApp
  * =============================================================================
  */
 
-var BRIDGE_VERSION = '2.8.0';
+var BRIDGE_VERSION = '2.9.0';
 var MAX_BASE64_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
 
 /**
@@ -541,7 +544,81 @@ function scanFolderStats_(folderId, deadlineMs) {
 }
 
 /**
+ * ส่งอีเมลรหัส OTP 6 หลักสำหรับยืนยันตัวตน 2FA ผ่าน MailApp (ฟรี 100%)
+ * รองรับ payload จาก Portal SSO Edge Function `portal-security`:
+ *   { action: "sendOtpEmail", to, otp, appName, expiresMinutes }
+ */
+function handleSendOtpEmail_(payload) {
+  var toEmail = String(payload.to || '').trim();
+  var otpCode = String(payload.otp || payload.code || '').trim();
+  var appName = String(payload.appName || 'Portal SSO สำนักเทศกิจ').trim();
+  var subject = String(
+    payload.subject || 'รหัสยืนยันตัวตน (OTP) — ' + appName
+  ).trim();
+  var expiresMin = Number(payload.expiresMinutes || 5);
+  var recipientName = String(payload.recipientName || 'ผู้ใช้งาน').trim();
+
+  if (!toEmail || !otpCode) {
+    return jsonResponse_({
+      ok: false,
+      success: false,
+      version: BRIDGE_VERSION,
+      error: 'Missing to or otp',
+      message: 'ข้อมูลไม่ครบถ้วน (ต้องระบุ to และ otp)',
+    });
+  }
+
+  var safeAppName = escapeHtml_(appName);
+  var safeRecipient = escapeHtml_(recipientName);
+  var safeOtp = escapeHtml_(otpCode);
+
+  var htmlBody =
+    '<div style="font-family:Sarabun,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #d1e7dd;border-radius:14px;background:#ffffff;">' +
+    '<div style="background:linear-gradient(135deg,#00754A,#0A73CE);color:#ffffff;padding:16px 20px;border-radius:10px;margin-bottom:18px;">' +
+    '<h2 style="margin:0;font-size:18px;">รหัสยืนยันตัวตน 2 ขั้นตอน (OTP)</h2>' +
+    '<div style="font-size:12px;opacity:0.9;margin-top:4px;">' + safeAppName + '</div>' +
+    '</div>' +
+    '<p style="color:#1e293b;font-size:15px;margin:0 0 10px;">เรียน ' + safeRecipient + ',</p>' +
+    '<p style="color:#334155;font-size:14px;margin:0 0 16px;">รหัส OTP 6 หลักสำหรับยืนยันตัวตนเข้าสู่ระบบของคุณคือ:</p>' +
+    '<div style="font-size:34px;font-weight:800;letter-spacing:10px;color:#00754A;background:#f0fdf4;border:1px solid #bbf7d0;padding:18px;text-align:center;border-radius:10px;margin:16px 0;">' +
+    safeOtp +
+    '</div>' +
+    '<p style="color:#64748b;font-size:13px;margin:0 0 8px;">รหัสนี้มีอายุการใช้งาน <strong>' + expiresMin + ' นาที</strong> และใช้ได้เพียงครั้งเดียว</p>' +
+    '<p style="color:#94a3b8;font-size:12px;margin:0;">หากคุณไม่ได้เป็นผู้ทำรายการนี้ กรุณาเพิกเฉยอีเมลฉบับนี้และแจ้งผู้ดูแลระบบทันที</p>' +
+    '</div>';
+
+  var plainBody =
+    'รหัสยืนยันตัวตน (OTP) — ' + appName + '\n' +
+    'รหัส OTP ของคุณคือ: ' + otpCode + '\n' +
+    'รหัสนี้มีอายุการใช้งาน ' + expiresMin + ' นาที กรุณาอย่าเปิดเผยรหัสนี้แก่ผู้อื่น';
+
+  MailApp.sendEmail({
+    to: toEmail,
+    subject: subject,
+    body: plainBody,
+    htmlBody: htmlBody,
+  });
+
+  return jsonResponse_({
+    ok: true,
+    success: true,
+    version: BRIDGE_VERSION,
+    message: 'ส่งอีเมลรหัส OTP เรียบร้อยแล้ว',
+  });
+}
+
+function escapeHtml_(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
  * POST Requests:
+ *  - action="sendOtpEmail": ส่งรหัส OTP 6 หลักทางอีเมลผ่าน MailApp (2FA Portal SSO / CarRequest)
  *  - action="delete": ย้ายไฟล์ลงถังขยะ (ตรวจ rootFolderId containment)
  *  - action="upload" (ค่าเริ่มต้น): อัปโหลดไฟล์เข้า rootFolder หรือ subFolderName + Safe Multi-Tier Sharing + Atomic Replace
  */
@@ -553,6 +630,11 @@ function doPost(e) {
 
     var payload = JSON.parse(e.postData.contents);
     var action = payload.action || 'upload';
+
+    // Action: Send 2FA Email OTP via MailApp
+    if (action === 'sendOtpEmail') {
+      return handleSendOtpEmail_(payload);
+    }
 
     // Action: Ping / Verify / TestFolder via POST (for clients falling back from GET)
     if (action === 'ping' || action === 'verify' || action === 'testFolder') {

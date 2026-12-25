@@ -6,6 +6,7 @@ import { useAuthStore } from '@/stores/useAuthStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { formatThaiDateTime } from '@/lib/thaiDate';
 import { queryClient, QUERY_KEYS } from '@/lib/queryClient';
+import { LEGAL_CONSENT_VERSION, LEGAL_DOCUMENT_CODE } from '@/constants/legalAgreementContent';
 import type {
   LegalConsentStatus,
   SecurityStatusResponse,
@@ -13,6 +14,12 @@ import type {
 } from '@/types/domain.types';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+function formatShortHash(hash: string): string {
+  const clean = hash.trim();
+  if (clean.length <= 24) return clean;
+  return `${clean.slice(0, 14)}…${clean.slice(-10)}`;
+}
 
 export interface SecuritySettingsModalProps {
   open: boolean;
@@ -104,6 +111,27 @@ function SecuritySettingsModalBody({ onClose }: { onClose: () => void }) {
     Boolean(status?.preferences?.two_fa_totp_enabled) || verifiedTotpFactors.length > 0;
   const credentials: UserWebAuthnCredential[] = status?.credentials ?? [];
   const biometricEnabled = Boolean(status?.preferences?.biometric_enabled);
+
+  const consentAccepted = Boolean(status?.has_accepted_consent || consentInfo?.has_accepted);
+  const consentVersion =
+    consentInfo?.latest_version || status?.latest_consent_version || LEGAL_CONSENT_VERSION;
+  const consentAcceptedAt = consentInfo?.accepted_at ?? status?.consent_accepted_at ?? null;
+  const consentAcceptedViaApp =
+    consentInfo?.accepted_via_app ||
+    status?.consent_accepted_via_app ||
+    (consentAccepted ? 'PORTAL_SSO' : undefined);
+  const consentDocumentCode =
+    consentInfo?.consent_document_code ||
+    status?.consent_document_code ||
+    (consentVersion === LEGAL_CONSENT_VERSION
+      ? LEGAL_DOCUMENT_CODE
+      : `BMA-CLEO-SSO-LEGAL-${consentVersion}`);
+  const consentDocumentHash =
+    consentInfo?.consent_document_hash ?? status?.consent_document_hash ?? null;
+  const consentSignerFullName =
+    consentInfo?.consent_signer_full_name ?? status?.consent_signer_full_name ?? null;
+  const consentSignerPosition =
+    consentInfo?.consent_signer_position ?? status?.consent_signer_position ?? null;
 
   const handleSaveEmail = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -290,6 +318,15 @@ function SecuritySettingsModalBody({ onClose }: { onClose: () => void }) {
     try {
       await navigator.clipboard.writeText(secret);
       showToast('คัดลอกรหัสลับ (Secret Key) แล้ว', 'success');
+    } catch {
+      showToast('ไม่สามารถคัดลอกอัตโนมัติได้ กรุณาคัดลอกด้วยตนเอง', 'warning');
+    }
+  };
+
+  const copyConsentHash = async (hash: string) => {
+    try {
+      await navigator.clipboard.writeText(hash);
+      showToast('คัดลอกค่าแฮช SHA-256 ของข้อตกลงแล้ว', 'success');
     } catch {
       showToast('ไม่สามารถคัดลอกอัตโนมัติได้ กรุณาคัดลอกด้วยตนเอง', 'warning');
     }
@@ -643,29 +680,36 @@ function SecuritySettingsModalBody({ onClose }: { onClose: () => void }) {
             </section>
 
             {/* Section 5: Legal Consent Status */}
-            <section className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-start gap-3 min-w-0">
+            <section
+              data-testid="security-legal-section"
+              className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 p-4 space-y-3"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0 flex-1">
                   <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-950/70 text-[#00744B] dark:text-emerald-400 flex items-center justify-center shrink-0">
                     <i className="fa-solid fa-scale-balanced" />
                   </div>
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1 space-y-1">
                     <h4 className="font-extrabold text-sm text-slate-800 dark:text-white">
                       5. สถานะความยินยอม PDPA & พ.ร.บ. ธุรกรรมอิเล็กทรอนิกส์
                     </h4>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                      {status?.has_accepted_consent || consentInfo?.has_accepted ? (
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {consentAccepted ? (
                         <>
-                          ยินยอมเวอร์ชัน{' '}
+                          รหัสเอกสาร{' '}
+                          <strong className="font-mono text-slate-700 dark:text-slate-200">
+                            {consentDocumentCode}
+                          </strong>{' '}
+                          · เวอร์ชัน{' '}
                           <strong className="text-[#00744B] dark:text-emerald-400">
-                            {consentInfo?.latest_version || status?.latest_consent_version || '2026.1'}
+                            {consentVersion}
                           </strong>
-                          {consentInfo?.accepted_at
-                            ? ` · เมื่อ ${formatThaiDateTime(consentInfo.accepted_at)}`
+                          {consentAcceptedAt
+                            ? ` · เมื่อ ${formatThaiDateTime(consentAcceptedAt)}`
                             : ''}
                         </>
                       ) : (
-                        'ยังไม่พบประวัติการยินยอมข้อตกลงเวอร์ชันปัจจุบัน'
+                        `ยังไม่พบประวัติการยินยอมข้อตกลงเวอร์ชันปัจจุบัน (${consentDocumentCode} · เวอร์ชัน ${consentVersion})`
                       )}
                     </p>
                   </div>
@@ -673,13 +717,56 @@ function SecuritySettingsModalBody({ onClose }: { onClose: () => void }) {
 
                 <button
                   type="button"
+                  data-testid="security-read-legal-btn"
                   onClick={() => setLegalPreviewOpen(true)}
                   className="bma-btn-outline text-xs shrink-0"
                 >
                   <i className="fa-solid fa-file-contract" />
-                  <span>อ่านข้อตกลงอีกครั้ง</span>
+                  <span>อ่านข้อตกลงฉบับเต็ม</span>
                 </button>
               </div>
+
+              {consentAccepted && (consentSignerFullName || consentSignerPosition || consentDocumentHash) && (
+                <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-900/70 bg-emerald-50/50 dark:bg-emerald-950/20 px-3 py-2.5 space-y-1.5 text-[11px] text-slate-700 dark:text-slate-200">
+                  {(consentSignerFullName || consentSignerPosition) && (
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span className="text-slate-500 dark:text-slate-400">ผู้ลงนามขณะกดยินยอม:</span>
+                      <strong className="text-slate-800 dark:text-white">
+                        {consentSignerFullName || '-'}
+                      </strong>
+                      {consentSignerPosition ? (
+                        <span className="text-slate-600 dark:text-slate-300">
+                          ({consentSignerPosition})
+                        </span>
+                      ) : null}
+                    </div>
+                  )}
+
+                  {consentDocumentHash && (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0 flex items-center gap-1.5">
+                        <span className="text-slate-500 dark:text-slate-400 shrink-0">SHA-256:</span>
+                        <code
+                          data-testid="security-legal-hash"
+                          title={consentDocumentHash}
+                          className="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-[10px] truncate"
+                        >
+                          {formatShortHash(consentDocumentHash)}
+                        </code>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid="security-copy-legal-hash-btn"
+                        onClick={() => void copyConsentHash(consentDocumentHash)}
+                        className="px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[10px] font-bold shrink-0"
+                      >
+                        <i className="fa-regular fa-copy mr-1" />
+                        คัดลอกค่าแฮช
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </section>
           </div>
         )}
@@ -688,8 +775,13 @@ function SecuritySettingsModalBody({ onClose }: { onClose: () => void }) {
       <LegalConsentModal
         open={legalPreviewOpen}
         readOnly
-        version={consentInfo?.latest_version || status?.latest_consent_version || '2026.1'}
-        acceptedAt={consentInfo?.accepted_at ?? null}
+        version={consentVersion}
+        acceptedAt={consentAcceptedAt}
+        acceptedViaApp={consentAcceptedViaApp}
+        documentCode={consentDocumentCode}
+        documentHash={consentDocumentHash}
+        signerFullName={consentSignerFullName}
+        signerPosition={consentSignerPosition}
         onClose={() => setLegalPreviewOpen(false)}
       />
     </>

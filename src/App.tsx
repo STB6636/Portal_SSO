@@ -8,6 +8,7 @@ import { securityService } from '@/services/securityService';
 import { ToastContainer } from '@/components/common/ToastContainer';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { LegalConsentModal } from '@/components/auth/LegalConsentModal';
+import { LEGAL_CONSENT_VERSION } from '@/constants/legalAgreementContent';
 import { RouteGuard } from '@/components/auth/RouteGuard';
 import { AdminShell } from '@/components/layout/AdminShell';
 import MainAppPage from '@/pages/MainAppPage';
@@ -85,7 +86,7 @@ export function LegalConsentGate({
 
   const [checkedUserId, setCheckedUserId] = useState<string | null>(null);
   const [needsConsent, setNeedsConsent] = useState(false);
-  const [consentVersion, setConsentVersion] = useState('2026.1');
+  const [consentVersion, setConsentVersion] = useState(LEGAL_CONSENT_VERSION);
 
   const isExempt = CONSENT_EXEMPT_PATHS.has(location.pathname);
 
@@ -104,7 +105,7 @@ export function LegalConsentGate({
       .then((status) => {
         if (cancelled) return;
         setCheckedUserId(user.id);
-        setConsentVersion(status.latest_consent_version || '2026.1');
+        setConsentVersion(status.latest_consent_version || LEGAL_CONSENT_VERSION);
         setNeedsConsent(!status.has_accepted_consent);
       })
       .catch(() => {

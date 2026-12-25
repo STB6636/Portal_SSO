@@ -260,6 +260,35 @@ export interface LegalConsentStatus {
   has_accepted: boolean;
   accepted_at: string | null;
   accepted_via_app: string | null;
+  consent_document_code?: string | null;
+  consent_document_hash?: string | null;
+  consent_signer_full_name?: string | null;
+  consent_signer_position?: string | null;
+  consent_terms_acknowledged?: boolean | null;
+  consent_personal_data_consented?: boolean | null;
+}
+
+export interface AcceptConsentPayload {
+  consent_version?: string;
+  accepted_via_app?: string;
+  document_code?: string;
+  consent_document_hash?: string | null;
+  terms_acknowledged?: boolean;
+  personal_data_consented?: boolean;
+}
+
+export interface AcceptConsentResponse {
+  ok: boolean;
+  already_accepted?: boolean;
+  consent_version: string;
+  accepted_at: string;
+  accepted_via_app?: string;
+  document_code?: string | null;
+  consent_document_hash?: string | null;
+  signer_full_name?: string | null;
+  signer_position?: string | null;
+  terms_acknowledged?: boolean;
+  personal_data_consented?: boolean;
 }
 
 export interface UserSecurityPreferences {
@@ -283,6 +312,16 @@ export interface SecurityStatusResponse {
   email: string | null;
   has_accepted_consent: boolean;
   latest_consent_version: string;
+  consent_accepted_at?: string | null;
+  consent_accepted_via_app?: string | null;
+  consent_document_code?: string | null;
+  consent_document_hash?: string | null;
+  consent_signer_full_name?: string | null;
+  consent_signer_position?: string | null;
+  consent_terms_acknowledged?: boolean | null;
+  consent_personal_data_consented?: boolean | null;
   preferences: UserSecurityPreferences;
   credentials: UserWebAuthnCredential[];
 }
+
+export type SecurityStatus = SecurityStatusResponse;

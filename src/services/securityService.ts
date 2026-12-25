@@ -1,10 +1,14 @@
 import { invokeEdgeFunction, supabase } from '@/lib/supabaseClient';
 import type {
+  AcceptConsentPayload,
+  AcceptConsentResponse,
   LegalConsentStatus,
   SecurityStatusResponse,
   UserSecurityPreferences,
   UserWebAuthnCredential,
 } from '@/types/domain.types';
+
+export type { AcceptConsentPayload, AcceptConsentResponse };
 
 export interface TotpFactorInfo {
   id: string;
@@ -74,18 +78,11 @@ export const securityService = {
     });
   },
 
-  async acceptConsent(payload?: {
-    consent_version?: string;
-    accepted_via_app?: string;
-  }): Promise<{ ok: boolean; consent_version: string; accepted_at: string }> {
-    return invokeEdgeFunction<{ ok: boolean; consent_version: string; accepted_at: string }>(
-      'portal-security',
-      '/consent',
-      {
-        method: 'POST',
-        body: payload ?? {},
-      }
-    );
+  async acceptConsent(payload?: AcceptConsentPayload): Promise<AcceptConsentResponse> {
+    return invokeEdgeFunction<AcceptConsentResponse>('portal-security', '/consent', {
+      method: 'POST',
+      body: payload ?? {},
+    });
   },
 
   // ---------------------------------------------------------------------------

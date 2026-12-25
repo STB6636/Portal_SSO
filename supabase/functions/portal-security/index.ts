@@ -2,7 +2,8 @@ import { handleCorsPreflight, jsonResponse } from '../_shared/cors.ts';
 import { createAdminClient, resolveAuthenticatedActor } from '../_shared/auth.ts';
 import { generateRandomToken, sha256Hex } from '../_shared/crypto.ts';
 
-const DEFAULT_CONSENT_VERSION = '2026.1';
+const DEFAULT_CONSENT_VERSION = '2026.2';
+const DEFAULT_DOCUMENT_CODE = 'BMA-CLEO-SSO-LEGAL-2026.2';
 const RP_NAME = 'Portal SSO - สำนักเทศกิจ';
 const OTP_TTL_MS = 5 * 60_000;
 const OTP_COOLDOWN_MS = 30_000;
@@ -11,6 +12,7 @@ const GAS_FETCH_TIMEOUT_MS = 15_000;
 const WEBAUTHN_TTL_MS = 5 * 60_000;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 
 function extractSubPath(pathname: string): string {
   const idx = pathname.indexOf('/portal-security');
@@ -193,6 +195,60 @@ async function getActorPersonnelEmail(
   return val || null;
 }
 
+async function resolveSignerSnapshot(
+  admin: ReturnType<typeof createAdminClient>,
+  actor: { id: string; personnel_id: string | null; auth_email: string | null }
+): Promise<{ signer_full_name: string; signer_position: string | null }> {
+  let signerFullName = '';
+  let signerPosition: string | null = null;
+
+  if (actor.personnel_id) {
+    const { data: person } = await admin
+      .from('v_personnel_directory')
+      .select('full_name, prefix_name, first_name, last_name, position_display, position_name')
+      .eq('id', actor.personnel_id)
+      .maybeSingle();
+
+    if (person) {
+      const prefix = String(person.prefix_name || '').trim();
+      const first = String(person.first_name || '').trim();
+      const last = String(person.last_name || '').trim();
+      signerFullName =
+        String(person.full_name || '').trim() ||
+        [`${prefix}${first}`.trim(), last].filter(Boolean).join(' ').trim();
+      signerPosition =
+        String(person.position_display || person.position_name || '').trim() || null;
+    }
+
+    if (!signerFullName) {
+      const { data: rawPerson } = await admin
+        .from('personnel')
+        .select('first_name, last_name')
+        .eq('id', actor.personnel_id)
+        .maybeSingle();
+      if (rawPerson) {
+        signerFullName = [rawPerson.first_name, rawPerson.last_name]
+          .map((part) => String(part || '').trim())
+          .filter(Boolean)
+          .join(' ')
+          .trim();
+      }
+    }
+  }
+
+  if (!signerFullName) {
+    const { data: userRow } = await admin
+      .from('users')
+      .select('username')
+      .eq('id', actor.id)
+      .maybeSingle();
+    signerFullName =
+      String(userRow?.username || '').trim() || actor.auth_email || actor.id;
+  }
+
+  return { signer_full_name: signerFullName, signer_position: signerPosition };
+}
+
 Deno.serve(async (req: Request) => {
   const preflight = handleCorsPreflight(req);
   if (preflight) return preflight;
@@ -216,7 +272,9 @@ Deno.serve(async (req: Request) => {
       const latestVersion = await getLatestConsentVersion(admin);
       const { data: consentRow } = await admin
         .from('user_legal_consents')
-        .select('consent_version, accepted_at, accepted_via_app')
+        .select(
+          'consent_version, document_code, consent_document_hash, signer_full_name, signer_position, terms_acknowledged, personal_data_consented, accepted_at, accepted_via_app'
+        )
         .eq('user_id', actor.id)
         .eq('consent_version', latestVersion)
         .maybeSingle();
@@ -226,39 +284,129 @@ Deno.serve(async (req: Request) => {
         has_accepted: Boolean(consentRow),
         accepted_at: consentRow?.accepted_at ?? null,
         accepted_via_app: consentRow?.accepted_via_app ?? null,
+        consent_document_code: consentRow?.document_code ?? null,
+        consent_document_hash: consentRow?.consent_document_hash ?? null,
+        consent_signer_full_name: consentRow?.signer_full_name ?? null,
+        consent_signer_position: consentRow?.signer_position ?? null,
+        consent_terms_acknowledged: consentRow?.terms_acknowledged ?? null,
+        consent_personal_data_consented: consentRow?.personal_data_consented ?? null,
       });
     }
 
-    // 2. POST /consent
+    // 2. POST /consent (Append-Only / Immutable)
     if (subPath === '/consent' && req.method === 'POST') {
       const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
       const latestVersion = await getLatestConsentVersion(admin);
-      const consentVersion = String(body.consent_version || '').trim() || latestVersion;
+      const consentVersion = String(body.consent_version || '').trim().slice(0, 32) || latestVersion;
       const acceptedViaApp = String(body.accepted_via_app || '').trim().slice(0, 64) || 'PORTAL_SSO';
+      const documentCode =
+        String(body.document_code || '').trim().slice(0, 128) ||
+        (consentVersion === DEFAULT_CONSENT_VERSION
+          ? DEFAULT_DOCUMENT_CODE
+          : `BMA-CLEO-SSO-LEGAL-${consentVersion}`);
+
+      const rawHash =
+        typeof body.consent_document_hash === 'string'
+          ? body.consent_document_hash.trim().toLowerCase()
+          : '';
+      const consentDocumentHash = rawHash && SHA256_HEX_RE.test(rawHash) ? rawHash : null;
+
+      // Backward compatibility: only treat omitted checkboxes as true if BOTH are omitted (legacy client).
+      // If either field is present, BOTH must be strictly `true`.
+      const isLegacyPayload =
+        body.terms_acknowledged === undefined && body.personal_data_consented === undefined;
+      const termsAcknowledged = isLegacyPayload ? true : body.terms_acknowledged === true;
+      const personalDataConsented = isLegacyPayload ? true : body.personal_data_consented === true;
+
+      if (!termsAcknowledged || !personalDataConsented) {
+        return jsonResponse(
+          {
+            ok: false,
+            message: 'กรุณายืนยันการรับทราบและให้ความยินยอมให้ครบทั้ง 2 รายการ',
+          },
+          400
+        );
+      }
+
+      const consentSelectCols =
+        'id, consent_version, document_code, consent_document_hash, signer_full_name, signer_position, terms_acknowledged, personal_data_consented, accepted_at, accepted_via_app';
+
+      // Append-only: check if consent for (user_id, consent_version) already exists before inserting
+      const { data: existingConsent } = await admin
+        .from('user_legal_consents')
+        .select(consentSelectCols)
+        .eq('user_id', actor.id)
+        .eq('consent_version', consentVersion)
+        .maybeSingle();
+
+      if (existingConsent) {
+        return jsonResponse({
+          ok: true,
+          already_accepted: true,
+          consent_version: existingConsent.consent_version,
+          document_code: existingConsent.document_code,
+          consent_document_hash: existingConsent.consent_document_hash,
+          signer_full_name: existingConsent.signer_full_name,
+          signer_position: existingConsent.signer_position,
+          terms_acknowledged: existingConsent.terms_acknowledged,
+          personal_data_consented: existingConsent.personal_data_consented,
+          accepted_at: existingConsent.accepted_at,
+          accepted_via_app: existingConsent.accepted_via_app,
+        });
+      }
+
       const ipAddress = getClientIp(req);
       const userAgent = (req.headers.get('user-agent') || '').slice(0, 500) || null;
       const nowIso = new Date().toISOString();
+      const signerSnapshot = await resolveSignerSnapshot(admin, actor);
 
-      const { data: upserted, error: upsertErr } = await admin
+      const { data: inserted, error: insertErr } = await admin
         .from('user_legal_consents')
-        .upsert(
-          {
-            user_id: actor.id,
-            personnel_id: actor.personnel_id,
-            consent_version: consentVersion,
-            accepted_via_app: acceptedViaApp,
-            ip_address: ipAddress,
-            user_agent: userAgent,
-            accepted_at: nowIso,
-          },
-          { onConflict: 'user_id,consent_version' }
-        )
-        .select('id, consent_version, accepted_at')
+        .insert({
+          user_id: actor.id,
+          personnel_id: actor.personnel_id,
+          consent_version: consentVersion,
+          document_code: documentCode,
+          consent_document_hash: consentDocumentHash,
+          signer_full_name: signerSnapshot.signer_full_name,
+          signer_position: signerSnapshot.signer_position,
+          terms_acknowledged: termsAcknowledged,
+          personal_data_consented: personalDataConsented,
+          accepted_via_app: acceptedViaApp,
+          ip_address: ipAddress,
+          user_agent: userAgent,
+          accepted_at: nowIso,
+        })
+        .select(consentSelectCols)
         .single();
 
-      if (upsertErr) {
+      if (insertErr) {
+        // Handle concurrent double-submission race cleanly without attempting UPDATE
+        if (insertErr.code === '23505') {
+          const { data: racedConsent } = await admin
+            .from('user_legal_consents')
+            .select(consentSelectCols)
+            .eq('user_id', actor.id)
+            .eq('consent_version', consentVersion)
+            .maybeSingle();
+          if (racedConsent) {
+            return jsonResponse({
+              ok: true,
+              already_accepted: true,
+              consent_version: racedConsent.consent_version,
+              document_code: racedConsent.document_code,
+              consent_document_hash: racedConsent.consent_document_hash,
+              signer_full_name: racedConsent.signer_full_name,
+              signer_position: racedConsent.signer_position,
+              terms_acknowledged: racedConsent.terms_acknowledged,
+              personal_data_consented: racedConsent.personal_data_consented,
+              accepted_at: racedConsent.accepted_at,
+              accepted_via_app: racedConsent.accepted_via_app,
+            });
+          }
+        }
         return jsonResponse(
-          { ok: false, message: `ไม่สามารถบันทึกการยินยอมข้อตกลงได้: ${upsertErr.message}` },
+          { ok: false, message: `ไม่สามารถบันทึกการยินยอมข้อตกลงได้: ${insertErr.message}` },
           500
         );
       }
@@ -267,9 +415,15 @@ Deno.serve(async (req: Request) => {
         actor_user_id: actor.id,
         action: 'LEGAL_CONSENT_ACCEPTED',
         entity_type: 'user_legal_consents',
-        entity_id: upserted?.id ?? actor.id,
+        entity_id: inserted?.id ?? actor.id,
         detail: {
           consent_version: consentVersion,
+          document_code: documentCode,
+          consent_document_hash: consentDocumentHash,
+          signer_full_name: signerSnapshot.signer_full_name,
+          signer_position: signerSnapshot.signer_position,
+          terms_acknowledged: termsAcknowledged,
+          personal_data_consented: personalDataConsented,
           accepted_via_app: acceptedViaApp,
           ip_address: ipAddress,
         },
@@ -277,8 +431,16 @@ Deno.serve(async (req: Request) => {
 
       return jsonResponse({
         ok: true,
-        consent_version: upserted?.consent_version ?? consentVersion,
-        accepted_at: upserted?.accepted_at ?? nowIso,
+        already_accepted: false,
+        consent_version: inserted?.consent_version ?? consentVersion,
+        document_code: inserted?.document_code ?? documentCode,
+        consent_document_hash: inserted?.consent_document_hash ?? consentDocumentHash,
+        signer_full_name: inserted?.signer_full_name ?? signerSnapshot.signer_full_name,
+        signer_position: inserted?.signer_position ?? signerSnapshot.signer_position,
+        terms_acknowledged: inserted?.terms_acknowledged ?? termsAcknowledged,
+        personal_data_consented: inserted?.personal_data_consented ?? personalDataConsented,
+        accepted_at: inserted?.accepted_at ?? nowIso,
+        accepted_via_app: inserted?.accepted_via_app ?? acceptedViaApp,
       });
     }
 
@@ -289,7 +451,9 @@ Deno.serve(async (req: Request) => {
         getActorPersonnelEmail(admin, actor.personnel_id),
         admin
           .from('user_legal_consents')
-          .select('accepted_at, accepted_via_app')
+          .select(
+            'consent_version, document_code, consent_document_hash, signer_full_name, signer_position, terms_acknowledged, personal_data_consented, accepted_at, accepted_via_app'
+          )
           .eq('user_id', actor.id)
           .eq('consent_version', latestConsentVersion)
           .maybeSingle(),
@@ -316,10 +480,20 @@ Deno.serve(async (req: Request) => {
         updated_at: null,
       };
 
+      const consentRow = consentRes.data;
+
       return jsonResponse({
         email,
-        has_accepted_consent: Boolean(consentRes.data),
+        has_accepted_consent: Boolean(consentRow),
         latest_consent_version: latestConsentVersion,
+        consent_accepted_at: consentRow?.accepted_at ?? null,
+        consent_accepted_via_app: consentRow?.accepted_via_app ?? null,
+        consent_document_code: consentRow?.document_code ?? null,
+        consent_document_hash: consentRow?.consent_document_hash ?? null,
+        consent_signer_full_name: consentRow?.signer_full_name ?? null,
+        consent_signer_position: consentRow?.signer_position ?? null,
+        consent_terms_acknowledged: consentRow?.terms_acknowledged ?? null,
+        consent_personal_data_consented: consentRow?.personal_data_consented ?? null,
         preferences,
         credentials: credRes.data ?? [],
       });

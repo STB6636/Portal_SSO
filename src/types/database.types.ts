@@ -446,6 +446,12 @@ export interface UserLegalConsentRow {
   user_id: string;
   personnel_id: string | null;
   consent_version: string;
+  document_code: string;
+  consent_document_hash: string | null;
+  signer_full_name: string | null;
+  signer_position: string | null;
+  terms_acknowledged: boolean;
+  personal_data_consented: boolean;
   accepted_via_app: string;
   ip_address: string | null;
   user_agent: string | null;
